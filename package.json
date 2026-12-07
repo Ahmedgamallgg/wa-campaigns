@@ -1,0 +1,21 @@
+{
+  "name": "wa-campaigns",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --no-warnings src/server.js",
+    "mock": "node scripts/mock-openwa.js",
+    "test": "node --no-warnings --test test/*.test.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "csv-parse": "^7.0.3",
+    "express": "^4.22.3",
+    "multer": "^2.5.0",
+    "read-excel-file": "^9.3.24"
+  }
+}

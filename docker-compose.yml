@@ -1,0 +1,26 @@
+services:
+  wa-campaigns:
+    build: .
+    container_name: wa-campaigns
+    env_file: .env
+    volumes:
+      - wa_data:/app/data
+    restart: unless-stopped
+    networks:
+      - openwa
+    # Expose locally only; put HTTPS (Traefik, Caddy, nginx) in front for remote access.
+    # ports:
+    #   - "127.0.0.1:3000:3000"
+    # labels:
+    #   - traefik.enable=true
+    #   - traefik.http.routers.wa-campaigns.rule=Host(`campaigns.example.com`)
+    #   - traefik.http.routers.wa-campaigns.entrypoints=websecure
+    #   - traefik.http.routers.wa-campaigns.tls.certresolver=letsencrypt
+    #   - traefik.http.services.wa-campaigns.loadbalancer.server.port=3000
+
+volumes:
+  wa_data:
+
+networks:
+  openwa:
+    external: true

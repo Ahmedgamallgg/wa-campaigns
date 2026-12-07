@@ -1,0 +1,16 @@
+# For Dokploy (Compose service, "Docker Compose" mode, compose path: ./docker-compose.dokploy.yml).
+# Set the variables in Dokploy's Environment tab (Dokploy writes them to .env) and add the domain
+# in the Domains tab (service wa-campaigns, port 3000). Dokploy then adds the Traefik labels and
+# joins the service to dokploy-network, where it can reach an OpenWA service by its service name.
+services:
+  wa-campaigns:
+    build: .
+    env_file: .env
+    expose:
+      - "3000"
+    volumes:
+      - wa_data:/app/data # named volume, so Dokploy volume backups work
+    restart: unless-stopped
+
+volumes:
+  wa_data:
