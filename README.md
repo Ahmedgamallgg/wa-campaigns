@@ -46,6 +46,33 @@ Numbers ending in `99` are reported as not on WhatsApp.
 3. Domains tab: add your domain, service `wa-campaigns`, port `3000`, HTTPS on.
 4. Deploy. `/healthz` should answer `ok`.
 
+## AI provider
+
+AI sorts replies and reviews messages before sending. Pick one with `AI_PROVIDER` and set only its key:
+
+| `AI_PROVIDER` | Needs | Default model |
+|---|---|---|
+| `claude` (default) | `ANTHROPIC_API_KEY` | `claude-opus-5-5` |
+| `openai` | `OPENAI_API_KEY` | `gpt-6.2-sol` |
+| `opencode` | `OPENCODE_API_KEY` from opencode.ai (paid models only: free ones refuse other apps) | `kimi-k3` |
+| `chatgpt` | Your ChatGPT Plus or Pro plan, no API key (below) | `gpt-6.2-sol` |
+
+`AI_MODEL` picks another model. Only message text is sent, never phone numbers or names.
+
+**ChatGPT plan (Sign in with ChatGPT).** OpenAI's sign-in sends you back to `127.0.0.1`, so it runs
+on your own computer, not the server:
+
+1. On your computer, in this repository: `npm install`, then `npm run chatgpt-login`. Sign in and allow
+   Sadaa to use your plan. It saves `~/.config/sadaa/chatgpt-auth.json`.
+2. Copy that file to the server and into the app's data volume as `/app/data/chatgpt-auth.json`
+   (for example `scp` it, then `docker cp chatgpt-auth.json <container>:/app/data/`).
+3. Set `AI_PROVIDER=chatgpt` and redeploy. Sadaa renews the sign-in itself; if it is ever disconnected,
+   repeat steps 1–2.
+
+Usage counts against your plan (Plus has a five-hour limit shared with your other apps); see
+ChatGPT Settings → Usage, where you can also disconnect Sadaa. OpenAI offers plan use to open-source and
+self-hosted apps; a paid or hosted service for other people needs OpenAI's approval first.
+
 ## Docker setup (next to OpenWA)
 
 ```sh

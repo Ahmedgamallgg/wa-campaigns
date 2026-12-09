@@ -1635,7 +1635,7 @@ function app() {
               <h2 id="h-review" style="font-size:15px">Check before sending</h2>
               <span class="chip" :class="campaign.reviewed ? 'c-ok' : 'c-warn'" :hidden="!(campaign.review)"><i></i><span x-text="campaign.reviewed ? 'Checked' : 'Changed since check'"></span></span>
             </div>
-            <p class="small muted" style="margin:0" x-text="me?.ai ? 'Rule checks, then Claude reads it as a customer would: is it clear, does it say who you are, can people opt out. It suggests, you decide.' : 'Rule checks for placeholders, links and an opt-out line. AI review is off until ANTHROPIC_API_KEY is set.'"></p>
+            <p class="small muted" style="margin:0" x-text="me?.ai ? 'Rule checks, then ' + me.aiName + ' reads it as a customer would: is it clear, does it say who you are, can people opt out. It suggests, you decide.' : 'Rule checks for placeholders, links and an opt-out line. AI review is off until an AI provider is set up (AI_PROVIDER and its key).'"></p>
             <div><button type="button" @click="reviewMessage()" :disabled="busy || reviewing || !editable" x-text="reviewing ? 'Checking… up to a minute' : (campaign.review ? 'Check again' : 'Check message')"></button></div>
             <template x-if="campaign.review">
               <div class="stack" style="gap:8px">
@@ -2052,7 +2052,7 @@ function app() {
       <section class="card flush" aria-labelledby="h-replies" :hidden="!(replies.length || me?.ai === false)">
         <div class="card-head"><h2 id="h-replies">Replies sorted by AI</h2><span class="muted push small" x-text="(n => n ? `${num(n)} need you` : '')(replies.filter((r) => r.status === 'review').length)"></span></div>
         <p class="small muted" style="margin:0;padding:0 16px 12px">Replies from people you messaged that aren't an exact STOP word. Clear opt-outs, complaints and wrong numbers are opted out for you and can be undone. Unclear ones wait here for you.</p>
-        <div class="empty" :hidden="!(me?.ai === false)"><strong>AI is off</strong><p class="muted">Set ANTHROPIC_API_KEY in your server settings to sort replies like "مش عايز رسايل" automatically. Exact STOP words still work without it.</p></div>
+        <div class="empty" :hidden="!(me?.ai === false)"><strong>AI is off</strong><p class="muted">Set up an AI provider in your server settings (AI_PROVIDER and its key) to sort replies like "مش عايز رسايل" automatically. Exact STOP words still work without it.</p></div>
         <div class="table-wrap" :hidden="!(replies.length)">
           <table>
             <thead><tr><th scope="col">From</th><th scope="col">Message</th><th scope="col">AI says</th><th scope="col">Received</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>

@@ -10,7 +10,7 @@ import { readSheet } from 'read-excel-file/node';
 import { config, configWarnings } from './config.js';
 import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
-import { aiEnabled, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman } from './ai.js';
+import { aiEnabled, aiName, aiProblem, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman } from './ai.js';
 import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
 import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
@@ -347,7 +347,7 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/me', (req, res) => res.json({ ok: true, ai: aiEnabled(), tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
+app.get('/api/me', (req, res) => res.json({ ok: true, ai: aiEnabled(), aiName, tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
 
 // ---------- today ----------
 
@@ -879,7 +879,7 @@ app.post('/api/replies/:rid', h(async (req, res) => {
   } else if (action === 'dismiss') {
     db.prepare("UPDATE replies SET status = 'dismissed' WHERE id = ?").run(r.id);
   } else if (action === 'retry') {
-    if (!aiEnabled()) throw fail(409, 'AI is off. Set ANTHROPIC_API_KEY to use it');
+    if (!aiEnabled()) throw fail(409, aiProblem());
     db.prepare("UPDATE replies SET status = 'pending', reason = '' WHERE id = ?").run(r.id);
     await sortReply(r.id);
   } else throw fail(400, 'Unknown action');

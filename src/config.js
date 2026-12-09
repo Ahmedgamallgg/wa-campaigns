@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { isSupportedCountry } from 'libphonenumber-js/max';
+import { aiProblem } from './ai.js';
 
 const env = process.env;
 const int = (v, d) => (Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : d);
@@ -33,6 +34,6 @@ export function configWarnings() {
   if (!config.openwaApiKey) w.push('OPENWA_API_KEY not set');
   if (env.DEFAULT_COUNTRY && config.defaultCountry !== env.DEFAULT_COUNTRY.trim().toUpperCase()) w.push(`DEFAULT_COUNTRY "${env.DEFAULT_COUNTRY}" is not a country code like EG or SA, using EG`);
   if (!config.webhookToken) w.push('WEBHOOK_TOKEN not set: STOP webhook disabled');
-  if (!env.ANTHROPIC_API_KEY) w.push('ANTHROPIC_API_KEY not set: AI reply sorting and AI message review are off');
+  if (aiProblem()) w.push(aiProblem());
   return w;
 }

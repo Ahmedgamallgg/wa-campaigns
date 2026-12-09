@@ -1,31 +1,133 @@
-// Claude-backed helpers. Knows nothing about OpenWA or the database, so it carries over to another gateway unchanged.
-// Only message text is sent, never phone numbers or names.
+// AI helpers: Claude, OpenAI (API key or ChatGPT sign-in) or OpenCode, picked by AI_PROVIDER.
+// Knows nothing about OpenWA or the database. Only message text is sent, never phone numbers or names.
+import fs from 'node:fs';
+import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 
-const MODEL = 'claude-opus-5-5';
-const client = process.env.ANTHROPIC_API_KEY ? new Anthropic() : null;
+const env = process.env;
+const PROVIDERS = {
+  claude: { name: 'Claude', key: 'ANTHROPIC_API_KEY', model: 'claude-opus-5-5' },
+  openai: { name: 'OpenAI', key: 'OPENAI_API_KEY', model: 'gpt-6.2-sol' },
+  chatgpt: { name: 'ChatGPT', key: null, model: 'gpt-6.2-sol' },
+  opencode: { name: 'OpenCode', key: 'OPENCODE_API_KEY', model: 'kimi-k3', baseURL: 'https://opencode.ai/inference/openai/v1' },
+};
+export const provider = (env.AI_PROVIDER || 'claude').trim().toLowerCase();
+const P = PROVIDERS[provider];
+const MODEL = env.AI_MODEL || P?.model;
+/** ChatGPT sign-in credentials, written by `npm run chatgpt-login` and refreshed here. */
+export const chatgptFile = path.join(env.DATA_DIR || './data', 'chatgpt-auth.json');
+// override only for tests
+const AUTH = env.CHATGPT_AUTH_URL || 'https://auth.openai.com';
 
-export const aiEnabled = () => client !== null;
+/** Why AI is off, or '' when it is on. */
+export function aiProblem() {
+  if (!P) return `AI_PROVIDER "${env.AI_PROVIDER}" is not one of ${Object.keys(PROVIDERS).join(', ')}: AI is off`;
+  if (provider === 'chatgpt') return fs.existsSync(chatgptFile) ? '' : `AI_PROVIDER is chatgpt but ${chatgptFile} is missing: run npm run chatgpt-login and copy the file there`;
+  return env[P.key] ? '' : `${P.key} not set: AI reply sorting and AI message review are off`;
+}
+export const aiEnabled = () => !aiProblem();
+export const aiName = P?.name ?? 'AI';
 
-/** Thrown when Claude gives no usable answer (refusal, cut off, bad JSON). The caller sends the item to a person. */
+/** Thrown when the AI gives no usable answer (refusal, cut off, bad JSON). The caller sends the item to a person. */
 export class AiNeedsHuman extends Error {}
+
+const claude = provider === 'claude' && env.ANTHROPIC_API_KEY ? new Anthropic() : null;
+const openaiLike = ['openai', 'opencode'].includes(provider) && env[P.key]
+  ? new OpenAI({ apiKey: env[P.key], baseURL: env.AI_BASE_URL || P.baseURL }) : null;
+
+const parse = (text) => { try { return JSON.parse(text); } catch { throw new AiNeedsHuman('AI answer was not valid JSON'); } };
 
 /** One structured-output call. Returns the parsed JSON object. */
 async function ask({ system, user, schema, effort, maxTokens }) {
-  if (!client) throw new AiNeedsHuman('AI is off (no ANTHROPIC_API_KEY)');
-  const r = await client.beta.messages.create({
-    model: MODEL,
-    max_tokens: maxTokens,
-    // a declined request is re-run server-side on Anthropic's recommended fallback model
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: { effort, format: { type: 'json_schema', schema } },
-    system,
-    messages: [{ role: 'user', content: user }],
+  const problem = aiProblem();
+  if (problem) throw new AiNeedsHuman(problem);
+  const format = { type: 'json_schema', name: 'answer', schema, strict: true };
+  if (provider === 'claude') {
+    const r = await claude.beta.messages.create({
+      model: MODEL,
+      max_tokens: maxTokens,
+      // a declined request is re-run server-side on Anthropic's recommended fallback model
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort, format: { type: 'json_schema', schema } },
+      system,
+      messages: [{ role: 'user', content: user }],
+    });
+    if (r.stop_reason !== 'end_turn') throw new AiNeedsHuman(`AI stopped early (${r.stop_reason})`);
+    return parse(r.content.find((b) => b.type === 'text')?.text);
+  }
+  if (provider === 'opencode') {
+    // shortcut: OpenCode does not document response_format; if a model ignores it, bad JSON goes to a person
+    const r = await openaiLike.chat.completions.create({
+      model: MODEL,
+      max_tokens: maxTokens,
+      response_format: { type: 'json_schema', json_schema: { name: 'answer', schema, strict: true } },
+      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+    });
+    const c = r.choices?.[0];
+    if (c?.finish_reason !== 'stop') throw new AiNeedsHuman(`AI stopped early (${c?.finish_reason ?? 'no answer'})`);
+    return parse(c.message?.content);
+  }
+  if (provider === 'openai') {
+    const r = await openaiLike.responses.create({
+      model: MODEL, instructions: system, input: user, max_output_tokens: maxTokens,
+      reasoning: { effort }, text: { format }, store: false,
+    });
+    if (r.status !== 'completed') throw new AiNeedsHuman(`AI stopped early (${r.incomplete_details?.reason ?? r.status})`);
+    if (!r.output_text) throw new AiNeedsHuman('AI declined to answer');
+    return parse(r.output_text);
+  }
+  return parse(await askChatgpt({ system, user, format, effort }));
+}
+
+// ---------- ChatGPT plan via Sign in with ChatGPT ----------
+// Contract: developers.openai.com/siwc/token-sharing-open-source (store:false, stream:true, no max_output_tokens).
+
+let refreshing = null;
+/** Current access token, refreshed when it is near expiry. Refreshes are serialized: the refresh token rotates. */
+async function chatgptToken() {
+  const c = JSON.parse(fs.readFileSync(chatgptFile, 'utf8'));
+  const expires = Date.parse(c.saved_at) + (c.expires_in ?? 0) * 1000;
+  if (expires - Date.now() > 5 * 60_000) return c.access_token;
+  refreshing ??= (async () => {
+    const r = await fetch(`${AUTH}/api/accounts/oauth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: c.client_id, refresh_token: c.refresh_token, resource: 'https://api.openai.com/v1' }),
+    });
+    const t = await r.json().catch(() => ({}));
+    if (!r.ok || !t.access_token) {
+      if (r.status >= 500) throw new AiNeedsHuman('ChatGPT sign-in could not be renewed right now. Try again later');
+      throw new AiNeedsHuman('ChatGPT sign-in expired or was disconnected. Run npm run chatgpt-login again and copy the new file');
+    }
+    const next = { ...c, access_token: t.access_token, refresh_token: t.refresh_token ?? c.refresh_token, expires_in: t.expires_in,
+      id_token: t.id_token ?? c.id_token, scopes: t.scope ? t.scope.split(' ') : c.scopes, saved_at: new Date().toISOString() };
+    const tmp = `${chatgptFile}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, chatgptFile);
+    return next.access_token;
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+async function askChatgpt({ system, user, format, effort }) {
+  const client = new OpenAI({ apiKey: await chatgptToken(), baseURL: env.AI_BASE_URL || 'https://api.openai.com/v1', maxRetries: 0 });
+  const stream = await client.responses.create({
+    model: MODEL, instructions: system, input: [{ role: 'user', content: user }],
+    reasoning: { effort }, text: { format }, store: false, stream: true,
   });
-  if (r.stop_reason !== 'end_turn') throw new AiNeedsHuman(`AI stopped early (${r.stop_reason})`);
-  const text = r.content.find((b) => b.type === 'text')?.text;
-  try { return JSON.parse(text); } catch { throw new AiNeedsHuman('AI answer was not valid JSON'); }
+  let text = '';
+  for await (const e of stream) {
+    if (e.type === 'response.output_text.delta') text += e.delta;
+    else if (e.type === 'response.refusal.delta') throw new AiNeedsHuman('AI declined to answer');
+    else if (e.type === 'response.failed' || e.type === 'error') {
+      const code = e.response?.error?.code ?? e.code ?? 'unknown_error';
+      throw new AiNeedsHuman(code.startsWith('subscription_sharing_usage') ? 'ChatGPT plan usage limit reached. AI resumes when the limit resets' : `AI failed (${code})`);
+    } else if (e.type === 'response.incomplete') throw new AiNeedsHuman(`AI stopped early (${e.response?.incomplete_details?.reason ?? 'incomplete'})`);
+    else if (e.type === 'response.completed') return text;
+  }
+  throw new AiNeedsHuman('AI answer was cut off');
 }
 
 // ---------- reply classifier (P11) ----------
