@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePhone, parsePhone, likelyCountry, spin, fillVars, renderMessage, inQuietHours, mediaTypeFromMime } from '../src/utils.js';
+import { normalizePhone, parsePhone, likelyCountry, spin, fillVars, renderMessage, inQuietHours, mediaTypeFromMime, whyInvalid } from '../src/utils.js';
 
 test('normalizePhone', () => {
   assert.equal(normalizePhone('01012345678', 'EG'), '201012345678');
@@ -99,4 +99,12 @@ test('messageChecks flags rule problems and passes a clean message', () => {
   assert.deepEqual(messageChecks(['Hi {{city|there}} reply STOP'], {}), []);
   assert.deepEqual(messageChecks(['', 'x STOP'], { hasMedia: true }), []);
   assert.deepEqual(messageChecks(['Hi {{City}} STOP'], { columns: ['city'] }), []);
+});
+
+test('whyInvalid says why a phone cell was skipped', () => {
+  assert.equal(whyInvalid('call after 5', 'EG'), 'Text, not a number');
+  assert.equal(whyInvalid('', 'EG'), 'Empty phone cell');
+  assert.equal(whyInvalid('0101234', 'EG'), 'Too short for a phone number in Egypt');
+  assert.equal(whyInvalid('01912345678', 'EG'), 'Not a valid phone number in Egypt, and no country code fits it');
+  assert.match(whyInvalid('+20 12', 'EG'), /country code it starts with/);
 });

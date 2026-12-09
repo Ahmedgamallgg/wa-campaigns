@@ -129,6 +129,7 @@
   .alert { padding: 10px 12px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
   .alert.warn { background: var(--warn-soft); color: var(--warn-ink); }
   .alert.ok { background: var(--ok-soft); color: var(--ok-ink); }
+  .alert.info { background: var(--raised); color: var(--ink); }
   .empty { padding: 48px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .empty strong { font-size: 16px; font-weight: 500; }
   .skel { height: 14px; border-radius: 6px; background: var(--raised); }
@@ -144,6 +145,15 @@
   .kv3 span { display: block; font-size: 12px; color: var(--muted); } .kv3 b { font: 500 16px var(--mono); font-variant-numeric: tabular-nums; }
   .qr { align-self: center; width: 220px; max-width: 100%; background: #fff; border-radius: 12px; padding: 8px; }
   .qr svg, .qr img { display: block; width: 100%; height: auto; }
+
+  /* import preview */
+  .imp { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+  .imp .tiles4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+  .imp .tiles4 > div, .imp .tiles4 > button { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; text-align: start; min-height: 0; justify-content: stretch; background: var(--card); font-weight: 400; }
+  .imp .tiles4 span { font-size: 12px; color: var(--muted); } .imp .tiles4 b { font: 500 20px var(--mono); }
+  .imp .ctry { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 56px; gap: 10px; align-items: center; font-size: 13px; }
+  .imp .ctry i { width: 10px; height: 10px; border-radius: 3px; }
+  @media (max-width: 1100px) { .imp { grid-template-columns: 1fr; } }
 
   /* add numbers dialog */
   dialog.sheet { border: 0; padding: 0; border-radius: 16px; width: min(880px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); background: var(--card); color: var(--ink); box-shadow: var(--float); }
@@ -413,7 +423,7 @@ function app() {
     refreshing: false, previewFor: '', reviewing: false,
     campaign: null, recipients: [], page: 1, pages: 1, filteredTotal: 0, events: [], columns: [],
     statusFilter: '', form: null, dirty: false, previews: [], previewTimer: null,
-    importCountry: '', importCountries: IMPORT_COUNTRIES, regionNames, countryLabel, pasteText: '', importResult: null, asDocument: false, testPhone: '', msgTab: 0, previewVersions: [], previewMedia: [],
+    importCountry: '', importCountries: IMPORT_COUNTRIES, regionNames, countryLabel, pasteText: '', importResult: null, importSrc: null, showSkipped: false, asDocument: false, testPhone: '', msgTab: 0, previewVersions: [], previewMedia: [],
     STATUSES, STATUS_LABEL, RCHIP, MEDIA_LABEL, TABS, num, hm,
 
     async init() {
@@ -479,7 +489,7 @@ function app() {
         const saved = remember(`wa-tab-${this.id}`);
         this.tab = TABS.includes(saved) ? saved : 'message';
         // keep the old campaign/form objects: nulling them makes Alpine re-run inner bindings before x-if tears down
-        Object.assign(this, { dirty: false, msgTab: 0, statusFilter: '', page: 1, importResult: null, previews: [], previewFor: '', recipients: [], events: [] });
+        Object.assign(this, { dirty: false, msgTab: 0, statusFilter: '', page: 1, importResult: null, importSrc: null, previews: [], previewFor: '', recipients: [], events: [] });
       }
       this.refresh(false);
     },
@@ -722,24 +732,49 @@ function app() {
     },
 
     // recipients
+    // importing is two steps: a preview that saves nothing (so the country for local numbers can be changed), then Add
     async importFile(ev) {
       const file = ev.target.files[0];
-      if (!file) return;
-      const fd = new FormData();
-      if (this.importCountry) fd.append('country', this.importCountry);
-      fd.append('file', file);
-      await this.doImport(fd);
       ev.target.value = '';
+      if (!file) return;
+      this.importSrc = { file };
+      await this.previewImport();
     },
     async importPaste() {
       if (!this.pasteText.trim()) return;
-      if (await this.doImport({ text: this.pasteText, country: this.importCountry })) this.pasteText = '';
+      this.importSrc = { text: this.pasteText };
+      await this.previewImport();
     },
-    async doImport(body) {
-      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/recipients`, body));
-      if (r) { this.importResult = r; this.previewFor = ''; await this.loadCampaign().catch(() => {}); }
-      return r;
+    importBody() {
+      const { file, text } = this.importSrc;
+      if (text !== undefined) return { text, country: this.importCountry };
+      const fd = new FormData();
+      if (this.importCountry) fd.append('country', this.importCountry);
+      fd.append('file', file);
+      return fd;
     },
+    async previewImport() {
+      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/recipients?preview=1`, this.importBody()));
+      if (r) Object.assign(this, { importResult: r, showSkipped: false });
+      else this.importSrc = null;
+    },
+    async confirmImport() {
+      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/recipients`, this.importBody()));
+      if (!r) return;
+      if (this.importSrc.text !== undefined) this.pasteText = '';
+      Object.assign(this, { importResult: r, importSrc: null, previewFor: '' });
+      await this.loadCampaign().catch(() => {});
+    },
+    cancelImport() { Object.assign(this, { importResult: null, importSrc: null }); },
+    setImportCountry(c) { this.importCountry = c; if (this.importSrc) this.previewImport(); },
+    downloadSkipped() {
+      const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+      const csv = ['Row,Phone cell,Why it was skipped', ...this.importResult.invalidRows.map((r) => [r.row, q(r.raw), q(r.why)].join(','))].join('\r\n');
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), download: 'skipped-rows.csv' });
+      a.click();
+      URL.revokeObjectURL(a.href);
+    },
+    countryShade(i) { return i === 0 ? 'var(--accent)' : `color-mix(in srgb, var(--ink) ${Math.max(12, 40 - i * 10)}%, transparent)`; },
     async clearUnsent() {
       if (!confirm('Remove all pending (unsent) recipients from this campaign?')) return;
       const r = await this.act(() => this.api('DELETE', `/api/campaigns/${this.id}/recipients?status=pending`));
@@ -1599,26 +1634,86 @@ function app() {
               <div class="field"><span style="font-weight:500;font-size:13px">Import a file (.xlsx, .csv, .txt)</span>
                 <input type="file" hidden x-ref="importInput" accept=".xlsx,.csv,.txt" @change="importFile($event)">
                 <div><button type="button" @click="$refs.importInput.click()" :disabled="busy">Choose file…</button></div>
-                <p class="xs muted">Extra columns become variables. A header row is detected automatically.</p></div>
+                <p class="xs muted">You see what will be added before anything is saved. Extra columns become {{fields}}, and a header row is found automatically.</p></div>
             </div>
             <div class="main-col field" style="flex:1 1 260px">
               <label for="c-paste">Or paste numbers (one per line, "number,name" allowed)</label>
               <textarea id="c-paste" dir="auto" x-model="pasteText" style="min-height:100px"></textarea>
-              <div><button type="button" @click="importPaste()" :disabled="busy || !pasteText.trim()">Add numbers</button></div>
+              <div><button type="button" @click="importPaste()" :disabled="busy || !pasteText.trim()">Preview</button></div>
             </div>
           </div>
-          <div class="alert ok stack" style="gap:6px" aria-live="polite" :hidden="!(importResult)">
-            <p style="margin:0" x-text="importResult && `Added ${num(importResult.added)} · ${num(importResult.duplicates)} duplicates · ${num(importResult.invalid)} not valid · ${num(importResult.optedOut)} opted out` + (importResult.notOnWhatsapp ? ` · ${num(importResult.notOnWhatsapp)} already known not on WhatsApp` : '') + (importResult.columns?.length ? `. Columns: ${importResult.columns.join(', ')}` : '')"></p>
-            <p style="margin:0" x-show="importResult?.countries?.length" x-text="importResult && 'Countries: ' + importResult.countries.map((c) => `${countryLabel(c.country, c.callingCode)} ${num(c.count)}`).join(', ')"></p>
-            <p style="margin:0" x-show="importResult?.assumed?.count" x-text="importResult && `${num(importResult.assumed.count)} numbers had no country code, so Sadaa used ${countryLabel(importResult.assumed.country, importResult.assumed.callingCode)}. If that's wrong, use Clear unsent, pick the country below and import again.`"></p>
-          </div>
-          <div class="field" style="max-width:320px"><label for="c-country">Numbers with no country code, like 01012345678</label>
-            <select id="c-country" x-model="importCountry">
-              <option value="">Work it out from the list</option>
-              <template x-for="c in importCountries" :key="c"><option :value="c" x-text="regionNames.of(c)"></option></template>
-            </select>
-            <p class="xs muted">Numbers written with + or a country code keep their own country.</p></div>
         </section>
+
+        <template x-if="importResult">
+          <section class="imp" aria-live="polite" aria-labelledby="h-imp">
+            <div class="card stack" style="gap:16px">
+              <div class="row" style="align-items:baseline">
+                <h2 id="h-imp"><span x-text="importResult.preview ? 'Will add' : 'Added'"></span> <span class="num" x-text="num(importResult.added)"></span> <span x-text="importResult.added === 1 ? 'person' : 'people'"></span></h2>
+                <span class="small muted" x-text="`from ${num(importResult.rows)} rows` + (importResult.file ? ` in ${importResult.file}` : ' pasted')"></span>
+                <button type="button" class="sm push" @click="cancelImport()" x-text="importResult.preview ? 'Cancel' : 'Close'"></button>
+              </div>
+
+              <div class="stack" style="gap:8px" :hidden="!importResult.countries.length">
+                <div class="row" style="align-items:baseline"><strong style="font-weight:500">Countries found</strong><span class="xs muted">Numbers starting with +, 00 or a country code were read as written</span></div>
+                <div class="bar" role="img" :aria-label="importResult.countries.map((c) => `${countryLabel(c.country, c.callingCode)} ${c.count}`).join(', ')">
+                  <template x-for="(c, i) in importResult.countries" :key="c.country"><div :style="`width:${c.count / importResult.added * 100}%;background:${countryShade(i)}`"></div></template>
+                </div>
+                <template x-for="(c, i) in importResult.countries" :key="c.country">
+                  <div class="ctry"><i :style="`background:${countryShade(i)}`"></i><span x-text="countryLabel(c.country, c.callingCode)"></span><span class="num" x-text="num(c.count)"></span><span class="num muted t-end" x-text="pct(c.count, importResult.added)"></span></div>
+                </template>
+              </div>
+
+              <div class="alert info row" style="align-items:center;gap:12px" :hidden="!(importResult.assumed.count || (importResult.preview && importCountry))">
+                <p style="flex:1 1 240px;margin:0" x-text="!importResult.assumed.count ? `No number without a country code fits ${regionNames.of(importResult.assumed.country)}. Try another country` : `${num(importResult.assumed.count)} ${importResult.assumed.count === 1 ? 'number has' : 'numbers have'} no country code, like ${importResult.assumed.example}. They fit ${regionNames.of(importResult.assumed.country)}, so Sadaa ${importResult.preview ? 'will add' : 'added'} +${importResult.assumed.callingCode}.`"></p>
+                <div class="field" style="flex:0 1 220px" :hidden="!importResult.preview">
+                  <label for="imp-country">Treat them as</label>
+                  <select id="imp-country" @change="setImportCountry($event.target.value)" :disabled="busy">
+                    <template x-for="c in importCountries" :key="c"><option :value="c" :selected="c === importResult.assumed.country" x-text="countryLabel(c, '') .replace(/ \+$/, '')"></option></template>
+                  </select>
+                </div>
+                <p class="xs" style="margin:0" :hidden="importResult.preview">Wrong country? Use Clear unsent below, then import again and pick the country before adding.</p>
+              </div>
+
+              <div class="tiles4">
+                <div><span x-text="importResult.preview ? 'Will add' : 'Added'"></span><b x-text="num(importResult.added)"></b></div>
+                <div><span>Duplicates skipped</span><b x-text="num(importResult.duplicates)"></b></div>
+                <div><span>Opted out earlier</span><b x-text="num(importResult.optedOut)"></b></div>
+                <div :hidden="!importResult.notOnWhatsapp"><span>Known not on WhatsApp</span><b x-text="num(importResult.notOnWhatsapp || 0)"></b></div>
+                <button type="button" :disabled="!importResult.invalid" @click="showSkipped = !showSkipped" :aria-expanded="showSkipped" :style="importResult.invalid && 'border-color:var(--warn-bar)'">
+                  <span>Not valid</span><b x-text="num(importResult.invalid)"></b><span x-show="importResult.invalid" x-text="showSkipped ? 'Hide them' : 'See them'" style="color:var(--ink2);text-decoration:underline"></span>
+                </button>
+              </div>
+
+              <div class="stack" style="gap:8px" :hidden="!(showSkipped && importResult.invalid)">
+                <div class="table-wrap"><table>
+                  <thead><tr><th scope="col" style="width:64px">Row</th><th scope="col">Phone cell</th><th scope="col">Why it was skipped</th></tr></thead>
+                  <tbody><template x-for="r in importResult.invalidRows.slice(0, 50)" :key="r.row"><tr><td class="num" x-text="r.row"></td><td class="mono" dir="ltr" x-text="r.raw || '—'"></td><td x-text="r.why"></td></tr></template></tbody>
+                </table></div>
+                <div class="row"><span class="small muted" :hidden="importResult.invalid <= 50" x-text="`and ${num(importResult.invalid - 50)} more`"></span><button type="button" class="sm push" @click="downloadSkipped()">Download skipped rows (CSV)</button></div>
+              </div>
+
+              <div class="row" :hidden="!importResult.preview">
+                <button type="button" class="primary" @click="confirmImport()" :disabled="busy || !importResult.added" x-text="importResult.added ? `Add ${num(importResult.added)} ${importResult.added === 1 ? 'person' : 'people'}` : 'Nothing new to add'"></button>
+                <span class="small muted">Nothing is saved until you add them</span>
+              </div>
+            </div>
+
+            <div class="card stack" style="gap:12px" :hidden="!importResult.samples.length">
+              <div class="row" style="align-items:baseline"><strong style="font-weight:500">Columns</strong><span class="xs muted" x-text="importResult.phoneColumn ? 'found in row 1' : 'from the pasted lines'"></span></div>
+              <div class="table-wrap"><table>
+                <thead><tr>
+                  <th scope="col" x-text="(importResult.phoneColumn?.name || 'Phone') + (importResult.phoneColumn ? ' · ' + importResult.phoneColumn.letter : '')"></th>
+                  <template x-for="col in importResult.columns.slice(0, 2)" :key="col"><th scope="col" x-text="col + (importResult.columnLetters?.[col] ? ' · ' + importResult.columnLetters[col] : '')"></th></template>
+                </tr></thead>
+                <tbody><template x-for="(r, i) in importResult.samples" :key="i"><tr>
+                  <td><div class="mono" dir="ltr" x-text="r.raw"></div><div class="xs muted" x-text="r.callingCode ? (r.assumed ? `+${r.callingCode} added` : `read as +${r.callingCode}`) : ''"></div></td>
+                  <template x-for="col in importResult.columns.slice(0, 2)" :key="col"><td dir="auto" x-text="r.vars[col] || '—'"></td></template>
+                </tr></template></tbody>
+              </table></div>
+              <p class="xs muted" style="margin:0" x-text="importResult.columns.length ? `Every column except the phone becomes a {{field}} you can use in the message: ${importResult.columns.map((c) => '{{' + c + '}}').join(', ')}` : 'No other columns, so only the phone number is used'"></p>
+            </div>
+          </section>
+        </template>
 
         <section class="card" aria-labelledby="h-check" :hidden="!(campaign.stats.total)">
           <div class="row">

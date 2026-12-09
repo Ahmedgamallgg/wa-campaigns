@@ -1,4 +1,4 @@
-import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
+import { parsePhoneNumberFromString, validatePhoneNumberLength } from 'libphonenumber-js/max';
 import { config } from './config.js';
 
 /** Resolve spintax {a|b|c}, innermost first, without touching {{var}}. */
@@ -95,6 +95,22 @@ export function likelyCountry(raws, fallback = config.defaultCountry) {
 }
 
 export { isSupportedCountry, getCountryCallingCode } from 'libphonenumber-js/max';
+
+const regionName = (c) => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(c); } catch { return c; } };
+
+/** Why a phone cell couldn't be read, in words for the person who made the sheet. */
+export function whyInvalid(raw, country) {
+  const s = String(raw ?? '').trim();
+  if (!s) return 'Empty phone cell';
+  if (/[A-Za-z\u0621-\u064A]/.test(s)) return 'Text, not a number';
+  const d = s.replace(/[٠-٩]/g, (x) => x.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (x) => x.charCodeAt(0) - 0x6f0).replace(/\D/g, '');
+  if (!d) return 'Text, not a number';
+  if (/^(\+|00)/.test(s)) return 'Not a valid number for the country code it starts with';
+  const len = validatePhoneNumberLength(d, country);
+  if (len === 'TOO_SHORT') return `Too short for a phone number in ${regionName(country)}`;
+  if (len === 'TOO_LONG') return `Too long for a phone number in ${regionName(country)}`;
+  return `Not a valid phone number in ${regionName(country)}, and no country code fits it`;
+}
 
 /** Local time parts in config.tz. */
 export function localNow(date = new Date(), tz = config.tz) {

@@ -11,7 +11,7 @@ import { config, configWarnings } from './config.js';
 import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
 import { aiEnabled, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman } from './ai.js';
-import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
+import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
 import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
 
@@ -112,7 +112,9 @@ function cellStr(c) {
 
 /** rows (array of arrays) -> { entries: [{raw, vars}], columns } */
 function rowsToEntries(rows) {
-  rows = rows.map((r) => (Array.isArray(r) ? r.map(cellStr) : [])).filter((r) => r.some((c) => c !== ''));
+  // keep each row's number in the file so skipped rows can be pointed out
+  const nums = [];
+  rows = rows.map((r, i) => [Array.isArray(r) ? r.map(cellStr) : [], i + 1]).filter(([r]) => r.some((c) => c !== '')).map(([r, n]) => { nums.push(n); return r; });
   if (!rows.length) return { entries: [], columns: [] };
   const first = rows[0].map((c) => c.toLowerCase());
   // A data row has at least one phone-looking cell; a header row has none (or names a phone alias)
@@ -126,13 +128,16 @@ function rowsToEntries(rows) {
     phoneIdx = exact ?? loose ?? 0;
   }
   const columns = headers.filter((_, i) => i !== phoneIdx);
-  const entries = (hasHeader ? rows.slice(1) : rows).map((r) => {
+  const entries = (hasHeader ? rows.slice(1) : rows).map((r, i) => {
     const vars = {};
     headers.forEach((hd, i) => { if (i !== phoneIdx) vars[hd] = (r[i] ?? '').slice(0, 1000); });
-    return { raw: r[phoneIdx], vars };
+    return { raw: r[phoneIdx], vars, row: nums[hasHeader ? i + 1 : i] };
   });
-  return { entries, columns };
+  return { entries, columns, phoneColumn: { letter: colLetter(phoneIdx), name: hasHeader ? headers[phoneIdx] : '' },
+    columnLetters: Object.fromEntries(headers.map((hd, i) => [hd, colLetter(i)])) };
 }
+
+const colLetter = (i) => (i >= 26 ? colLetter(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
 
 function detectDelimiter(text) {
   const line = text.replace(/^﻿/, '').split(/\r?\n/, 1)[0];
@@ -152,7 +157,7 @@ async function parseUpload(file) {
     const text = file.buffer.toString('utf8');
     let rows;
     try {
-      rows = parseCsv(text, { delimiter: detectDelimiter(text), bom: true, relax_column_count: true, relax_quotes: true, skip_empty_lines: true });
+      rows = parseCsv(text, { delimiter: detectDelimiter(text), bom: true, relax_column_count: true, relax_quotes: true, skip_empty_lines: false }); // blank rows dropped later, row numbers kept
     } catch (e) { throw fail(400, `Could not parse CSV: ${e.message}`); }
     return rowsToEntries(rows);
   }
@@ -161,12 +166,12 @@ async function parseUpload(file) {
 
 function parsePasted(text) {
   const entries = [];
-  for (const line of text.split(/\r?\n/)) {
+  for (const [n, line] of text.split(/\r?\n/).entries()) {
     const l = line.trim();
     if (!l) continue;
     const i = l.search(/[,;\t]/);
     const name = i >= 0 ? l.slice(i + 1).trim().slice(0, 1000) : '';
-    entries.push({ raw: i >= 0 ? l.slice(0, i) : l, vars: name ? { name } : {} });
+    entries.push({ raw: i >= 0 ? l.slice(0, i) : l, vars: name ? { name } : {}, row: n + 1 });
   }
   return { entries, columns: entries.some((e) => e.vars.name) ? ['name'] : [] };
 }
@@ -654,8 +659,10 @@ app.delete('/api/campaigns/:id', (req, res) => {
 
 // ---------- recipients ----------
 
+// ?preview=1 reads the list and reports what would happen without saving anything, so the country can be fixed first
 app.post('/api/campaigns/:id/recipients', upload.single('file'), h(async (req, res) => {
   const c = req.campaign;
+  const dry = req.query.preview === '1';
   // optional override for numbers with no country code; otherwise guessed from the list itself
   const forced = String(req.body?.country ?? '').trim().toUpperCase();
   if (forced && !isSupportedCountry(forced)) throw fail(400, 'Unknown country');
@@ -665,8 +672,12 @@ app.post('/api/campaigns/:id/recipients', upload.single('file'), h(async (req, r
   else throw fail(400, 'Upload a file or paste numbers');
 
   const country = forced || likelyCountry(parsed.entries.map((e) => e.raw));
-  const result = { added: 0, duplicates: 0, invalid: 0, optedOut: 0, columns: parsed.columns, countries: [],
-    assumed: { country, callingCode: getCountryCallingCode(country), count: 0 } };
+  const result = { preview: dry, rows: parsed.entries.length, added: 0, duplicates: 0, invalid: 0, optedOut: 0, columns: parsed.columns, countries: [],
+    assumed: { country, callingCode: getCountryCallingCode(country), count: 0, example: '' },
+    file: req.file?.originalname || null, phoneColumn: parsed.phoneColumn ?? null, columnLetters: parsed.columnLetters ?? null,
+    invalidRows: [], samples: [] };
+  const exists = db.prepare('SELECT 1 FROM recipients WHERE campaign_id = ? AND phone = ?');
+  const seen = new Set();
   const byCountry = new Map();
   const isOptedOut = db.prepare('SELECT 1 FROM optouts WHERE phone = ?');
   const source = String(req.file?.originalname || 'pasted').slice(0, 200);
@@ -683,14 +694,24 @@ app.post('/api/campaigns/:id/recipients', upload.single('file'), h(async (req, r
   tx(() => {
     for (const e of parsed.entries) {
       const p = parsePhone(e.raw, country);
-      if (!p) { result.invalid++; continue; }
+      if (!p) {
+        result.invalid++;
+        if (result.invalidRows.length < 500) result.invalidRows.push({ row: e.row, raw: String(e.raw ?? '').slice(0, 60), why: whyInvalid(e.raw, country) });
+        continue;
+      }
       const { phone } = p;
-      const nameKey = Object.keys(e.vars).find((k) => NAME_KEYS.test(k.trim()));
-      saveContact.run(phone, String(nameKey ? e.vars[nameKey] : '').trim().slice(0, 200), JSON.stringify(e.vars), source);
+      if (result.samples.length < 3) result.samples.push({ raw: String(e.raw).slice(0, 40), phone, callingCode: p.country ? getCountryCallingCode(p.country) : '', assumed: p.assumed, vars: e.vars });
+      if (p.assumed && !result.assumed.example) result.assumed.example = String(e.raw).trim().slice(0, 30);
       const opted = !!isOptedOut.get(phone);
       const noWa = !opted && !!knownNo.get(phone, since);
       const status = opted ? 'opted_out' : noWa ? 'invalid' : 'pending';
-      if (!insert.run(c.id, phone, JSON.stringify(e.vars), status, noWa ? 'Not on WhatsApp' : null).changes) result.duplicates++;
+      const dup = dry ? seen.has(phone) || !!exists.get(c.id, phone) : false;
+      seen.add(phone);
+      if (!dry) {
+        const nameKey = Object.keys(e.vars).find((k) => NAME_KEYS.test(k.trim()));
+        saveContact.run(phone, String(nameKey ? e.vars[nameKey] : '').trim().slice(0, 200), JSON.stringify(e.vars), source);
+      }
+      if (dup || (!dry && !insert.run(c.id, phone, JSON.stringify(e.vars), status, noWa ? 'Not on WhatsApp' : null).changes)) result.duplicates++;
       else if (opted) result.optedOut++;
       else if (noWa) result.notOnWhatsapp = (result.notOnWhatsapp || 0) + 1;
       else {
@@ -703,6 +724,7 @@ app.post('/api/campaigns/:id/recipients', upload.single('file'), h(async (req, r
   });
   result.countries = [...byCountry].sort((a, b) => b[1] - a[1])
     .map(([c, count]) => ({ country: c, callingCode: c === '??' ? '' : getCountryCallingCode(c), count }));
+  if (dry) return res.json(result);
   logEvent(c.id, 'info', `Imported ${result.added} recipients (${result.duplicates} duplicates, ${result.invalid} invalid, ${result.optedOut} opted out)`);
   res.json(result);
 }));
