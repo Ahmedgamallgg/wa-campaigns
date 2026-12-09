@@ -182,7 +182,7 @@ Not checked: nothing here has run against a real OpenWA or the Anthropic API. Th
 
 Risk: if you deploy before F1-F3, real customers can get duplicate messages on the first slow send or redeploy, and some opt-outs will be lost. Even with everything above, marketing through OpenWA still breaks WhatsApp's Terms.
 
-Key files: `/Users/mac/marketing/wa-campaigns/src/server.js`, `/Users/mac/marketing/wa-campaigns/src/worker.js`, `/Users/mac/marketing/wa-campaigns/src/openwa.js`, `/Users/mac/marketing/wa-campaigns/src/db.js`, `/Users/mac/marketing/wa-campaigns/public/index.html`, `/Users/mac/marketing/wa-campaigns/docker-compose.dokploy.yml`, `/Users/mac/marketing/wa-campaigns/scripts/mock-openwa.js`.
+Key files: `src/server.js`, `src/worker.js`, `src/openwa.js`, `src/db.js`, `public/index.html`, `docker-compose.dokploy.yml`, `scripts/mock-openwa.js`.
 
 ---
 
