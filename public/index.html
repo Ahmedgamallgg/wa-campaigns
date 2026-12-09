@@ -4,242 +4,392 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>WA Campaigns</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+<title>Sadaa · صدى</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
+  /* Sadaa design system: DESIGN.md is the source of truth */
   :root {
-    --bg: #F6F7F6; --side: #FBFBFA; --card: #fff; --line: #E4E7E4; --line2: #EEF0EE; --field: #D0D5DD; --field-bg: #F9FAF9;
-    --ink: #101828; --ink2: #344054; --muted: #5B6472; --track: #EEF0EE; --seg: #F2F4F2; --disabled: #C9D3CF; --disabled-fg: #fff;
-    --accent: #0E7A5F; --accent-h: #095C47; --accent-fg: #fff; --accent-soft: #E7F4EF; --accent-ink: #0B5E49; --accent-line: #9FD3BF; --accent-tint: #F3FAF7;
-    --ok-dot: #12B76A; --danger: #B42318; --danger-bar: #D92D20; --danger-line: #F4C7C3; --danger-soft: #FEF3F2;
-    --warn: #B54708; --warn-bar: #F79009; --warn-soft: #FEF0C7; --warn-ink: #93370D;
-    --info: #1849A9; --info-soft: #EFF4FF; --info-dot: #2E90FA; --gray-soft: #F2F4F7; --gray-dot: #98A2B3; --done-dot: #667085;
+    --bg: #FAFAFA; --card: #FFFFFF; --raised: #F4F4F5; --line: rgba(23,23,23,.08); --line2: rgba(23,23,23,.06); --field: rgba(23,23,23,.16); --field-bg: #FFFFFF;
+    --ink: #171717; --ink2: #525252; --muted: #6B6B6B; --track: #EEEEF0; --seg: #F4F4F5; --disabled: #D4D4D8; --disabled-fg: #FFFFFF;
+    --accent: #18181B; --accent-h: #3F3F46; --accent-fg: #fff; --accent-soft: #F1F1F2; --accent-ink: #18181B; --accent-line: #D4D4D8; --accent-tint: #F7F7F8;
+    --ok-soft: #ECFDF3; --ok-ink: #067647; --ok-dot: #12B76A;
+    --danger: #B42318; --danger-bar: #D92D20; --danger-line: #FDA29B; --danger-soft: #FEF3F2;
+    --warn: #B54708; --warn-bar: #F79009; --warn-soft: #FFFAEB; --warn-ink: #93370D;
+    --info: #1849A9; --info-soft: #F5F8FF; --info-dot: #2E90FA; --gray-soft: #F4F4F5; --gray-dot: #A1A1AA; --done-dot: #71717A;
     --banner-bg: #FFFAEB; --banner-line: #FEDF89; --banner-ink: #7A2E0E;
-    --chat: #EFEAE2; --bubble: #D9FDD3; --bubble-ink: #111B21; --bubble-meta: #54626B; --phone: #1D2939; --chathead: #1F3B33; --media-ph: #B9D9CB;
-    --est: #12291F; --est-ink: #C7E3D8; --est-muted: #A6CFC0; --est-line: #2B4A3E;
-    --toast: #101828; --toast-fg: #fff; --focus: #0E7A5F; --shadow: 0 1px 2px rgba(16,24,40,.06);
+    /* chat moment: belongs to the conversation and nowhere else */
+    --chat: #EFEAE2; --bubble: #D9FDD3; --bubble-in: #FFFFFF; --bubble-ink: #111B21; --bubble-meta: #54656F; --phone: #27272A; --chathead: #1F2C33; --media-ph: #D1D7DB;
+    --est: #18181B; --est-ink: #E4E4E7; --est-muted: #A1A1AA; --est-line: #3F3F46;
+    --toast: #18181B; --toast-fg: #fff; --focus: #18181B; --shadow: 0 1px 2px rgba(0,0,0,.05); --float: 0 8px 24px rgba(0,0,0,.08);
+    /* sidebar is dark graphite in both themes */
+    --side-bg: #141415; --side-raised: #232325; --side-hover: #1C1C1E; --side-line: rgba(237,237,237,.08); --side-text: #EDEDED; --side-text-2: #A1A1A6;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --sans: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif;
+    --arabic: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0F1412; --side: #121916; --card: #161D1A; --line: #26302C; --line2: #1F2925; --field: #3A4741; --field-bg: #111815;
-      --ink: #E8EDEA; --ink2: #C9D2CD; --muted: #9AA8A1; --track: #26312C; --seg: #1C2521; --disabled: #2E3934; --disabled-fg: #8A9892;
-      --accent: #34B98F; --accent-h: #52CCA4; --accent-fg: #04140E; --accent-soft: #143329; --accent-ink: #86E0C2; --accent-line: #2A5E4C; --accent-tint: #13261F;
+      --bg: #141415; --card: #19191B; --raised: #232325; --line: rgba(237,237,237,.08); --line2: rgba(237,237,237,.06); --field: rgba(237,237,237,.16); --field-bg: #19191B;
+      --ink: #EDEDED; --ink2: #A1A1A6; --muted: #85858B; --track: #2A2A2E; --seg: #232325; --disabled: #2A2A2E; --disabled-fg: #85858B;
+      --accent: #EDEDED; --accent-h: #FFFFFF; --accent-fg: #141415; --accent-soft: #2A2A2E; --accent-ink: #EDEDED; --accent-line: #3F3F46; --accent-tint: #1E1E21;
+      --ok-soft: #0F2A1E; --ok-ink: #75E0A7;
       --danger: #F97066; --danger-bar: #F04438; --danger-line: #5A2620; --danger-soft: #2A1715;
       --warn: #FDB022; --warn-soft: #3A2A0C; --warn-ink: #FEC84B;
-      --info: #84ADFF; --info-soft: #14213D; --gray-soft: #222B27; --gray-dot: #7D8A84; --done-dot: #98A2B3;
+      --info: #84ADFF; --info-soft: #14213D; --gray-soft: #232325; --gray-dot: #85858B; --done-dot: #A1A1A6;
       --banner-bg: #2A220C; --banner-line: #5C4511; --banner-ink: #FEC84B;
-      --chat: #0B141A; --bubble: #005C4B; --bubble-ink: #E9EDEF; --bubble-meta: #C2CEC8; --phone: #2C3833; --chathead: #1F2C33; --media-ph: #1E4A3D;
-      --est: #0B1F17; --est-line: #24493B; --toast: #E8EDEA; --toast-fg: #0F1412; --focus: #6EE0BA; --shadow: none;
+      --chat: #0B141A; --bubble: #005C4B; --bubble-in: #202C33; --bubble-ink: #E9EDEF; --bubble-meta: #C2CEC8; --phone: #3F3F46; --chathead: #1F2C33; --media-ph: #2A3942;
+      --est: #0E0E10; --est-line: #2A2A2E; --toast: #EDEDED; --toast-fg: #141415; --focus: #EDEDED; --shadow: none; --float: 0 8px 24px rgba(0,0,0,.4);
+      --side-bg: #0E0E10;
     }
   }
   * { box-sizing: border-box; }
   [x-cloak], [hidden] { display: none !important; } /* :hidden, not x-show: x-show toggles a frame late and nested ones can get stuck */
   html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 Inter, "IBM Plex Sans Arabic", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif; }
-  a { color: var(--accent); } a:hover { color: var(--accent-h); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans); }
+  [lang="ar"], [dir="rtl"] { font-family: var(--arabic); letter-spacing: 0; }
+  a { color: var(--accent-ink); text-underline-offset: 2px; } a:hover { color: var(--accent-h); }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
-  h2 { margin: 0; font-size: 16px; font-weight: 600; }
+  h1 { margin: 0; font-size: 28px; font-weight: 500; letter-spacing: -.01em; line-height: 1.25; overflow-wrap: anywhere; }
+  h2 { margin: 0; font-size: 16px; font-weight: 500; }
   p { margin: 0; }
   .muted { color: var(--muted); } .small { font-size: 13px; } .xs { font-size: 12px; }
   .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .push { margin-inline-start: auto; }
-  .stack { display: flex; flex-direction: column; gap: 20px; }
+  .stack { display: flex; flex-direction: column; gap: 24px; }
   .stack > *, main > * { min-width: 0; } /* let wide tables scroll inside their box instead of widening the page */
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   /* controls */
-  label { font-weight: 600; font-size: 13px; }
+  label { font-weight: 500; font-size: 13px; }
   .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  input, textarea, select { font: inherit; color: var(--ink); background: var(--field-bg); border: 1px solid var(--field); border-radius: 8px; padding: 0 12px; min-height: 40px; width: 100%; min-width: 0; }
+  input, textarea, select { font: inherit; color: var(--ink); background: var(--field-bg); border: 1px solid var(--field); border-radius: 8px; padding: 0 12px; min-height: 40px; width: 100%; min-width: 0; transition: border-color 150ms var(--ease); }
+  input:hover, textarea:hover, select:hover { border-color: var(--muted); }
   textarea { padding: 10px 12px; resize: vertical; min-height: 110px; line-height: 1.55; }
-  input:disabled, textarea:disabled { color: var(--muted); background: var(--track); cursor: not-allowed; }
-  input[type=checkbox] { width: 18px; height: 18px; min-height: 0; padding: 0; flex: none; accent-color: var(--accent); }
+  input:disabled, textarea:disabled { color: var(--muted); background: var(--raised); cursor: not-allowed; }
+  input[type=checkbox], input[type=radio] { width: 18px; height: 18px; min-height: 0; padding: 0; flex: none; accent-color: var(--accent); }
   .check { display: flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 400; font-size: 14px; color: var(--ink2); }
   fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-  button, .btn { font: inherit; font-weight: 600; min-height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--field); background: var(--card); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; }
+  button, .btn { font: inherit; font-weight: 500; min-height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--field); background: var(--card); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap;
+    transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), transform 150ms var(--ease); }
   .btn:hover, button:hover:not(:disabled) { border-color: var(--muted); color: var(--ink); }
+  button:active:not(:disabled) { transform: translateY(1px); }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   button.primary:hover:not(:disabled) { background: var(--accent-h); border-color: var(--accent-h); color: var(--accent-fg); }
   button.danger { color: var(--danger); border-color: var(--danger-line); }
-  button.ghost, button.ghost:hover:not(:disabled) { border-color: transparent; background: none; color: var(--accent); padding: 0 10px; }
-  button.sm, .btn.sm { min-height: 36px; padding: 0 12px; font-size: 13px; }
+  button.ghost, button.ghost:hover:not(:disabled) { border-color: transparent; background: none; color: var(--ink2); padding: 0 10px; }
+  button.sm, .btn.sm { min-height: 32px; padding: 0 12px; font-size: 13px; }
   button:disabled { cursor: not-allowed; opacity: .55; }
   button.primary:disabled { background: var(--disabled); border-color: var(--disabled); color: var(--disabled-fg); opacity: 1; }
 
   /* shell */
   .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
-  .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 20px 14px; border-inline-end: 1px solid var(--line); background: var(--side); display: flex; flex-direction: column; gap: 4px; }
-  .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 20px; font-weight: 700; font-size: 15px; }
-  .mark { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); display: grid; place-items: center; color: var(--accent-fg); flex: none; }
-  .nav a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 8px; color: var(--ink2); text-decoration: none; }
-  .nav a:hover { background: var(--line2); color: var(--ink); }
-  .nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
-  .health { margin-top: auto; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+  .side { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 20px 12px 16px; background: var(--side-bg); color: var(--side-text); border-inline-end: 1px solid var(--side-line); display: flex; flex-direction: column; gap: 2px; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 24px; font-weight: 600; font-size: 16px; }
+  .brand .ar { margin-inline-start: auto; font-weight: 400; font-size: 14px; color: var(--side-text-2); }
+  .mark { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); display: grid; place-items: center; color: var(--accent-fg); flex: none; }
+  .side .mark { background: var(--side-text); color: var(--side-bg); }
+  .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nav a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 8px; color: var(--side-text-2); text-decoration: none; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+  .nav a svg { flex: 0 0 18px; }
+  .nav .n { margin-inline-start: auto; font: 12px/20px var(--mono); padding: 0 7px; border-radius: 999px; background: var(--side-raised); color: var(--side-text); }
+  .nav a:hover { background: var(--side-hover); color: var(--side-text); }
+  .nav a[aria-current="page"] { background: var(--side-raised); color: var(--side-text); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+  .side :focus-visible { outline-color: var(--side-text); }
+  .health { margin-top: auto; padding: 16px 8px 4px; border-top: 1px solid var(--side-line); display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--side-text); }
+  .health .muted { color: var(--side-text-2); }
   .health a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
-  .eyebrow { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .health a:hover { color: #fff; }
+  .eyebrow { font-size: 13px; color: var(--muted); font-weight: 400; }
+  .health .eyebrow { color: var(--side-text-2); }
   .hdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--gray-dot); }
   .hdot.ok { background: var(--ok-dot); } .hdot.warn { background: var(--warn-bar); }
-  .side .logout { justify-content: flex-start; border: 0; background: none; color: var(--muted); font-weight: 500; padding: 0 10px; }
+  .side .logout { justify-content: flex-start; border: 0; background: none; color: var(--side-text-2); font-weight: 400; padding: 0 8px; min-height: 36px; margin-top: 8px; }
+  .side .logout:hover:not(:disabled) { color: var(--side-text); }
   .topbar { display: none; }
   .scrim { display: none; }
-  main { padding: 24px 32px 64px; max-width: 1240px; width: 100%; display: flex; flex-direction: column; gap: 20px; }
-  .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-  .crumbs { font-size: 13px; color: var(--muted); } .crumbs a { color: var(--muted); }
+  main { padding: 0 32px 64px; max-width: 1360px; width: 100%; display: flex; flex-direction: column; gap: 24px; }
+  main > template:first-child + .banner { margin-top: 24px; }
+  .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; min-height: 72px; padding-block: 16px; border-bottom: 1px solid var(--line); }
+  .page-head .muted { margin-top: 2px; }
+  .crumbs { font-size: 13px; color: var(--muted); padding-top: 24px; margin-bottom: -16px; } .crumbs a { color: var(--muted); }
+  .crumbs + .page-head { border-bottom: 0; padding-bottom: 0; min-height: 0; }
 
   /* cards */
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; display: flex; flex-direction: column; gap: 16px; min-width: 0; box-shadow: var(--shadow); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; box-shadow: var(--shadow); }
   .card.flush { padding: 0; gap: 0; overflow: hidden; }
-  .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 22px; }
+  .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 24px; }
   .card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line2); }
   .card-foot .note { margin-inline-end: auto; font-size: 13px; color: var(--muted); }
   .banner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--banner-line); background: var(--banner-bg); border-radius: 12px; color: var(--banner-ink); }
   .banner svg { flex: none; }
   .alert { padding: 10px 12px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
   .alert.warn { background: var(--warn-soft); color: var(--warn-ink); }
-  .alert.ok { background: var(--accent-tint); color: var(--accent-ink); }
-  .empty { padding: 40px 22px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  .empty strong { font-size: 15px; }
-  .skel { height: 14px; border-radius: 6px; background: var(--track); animation: pulse 1.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .45; } }
+  .alert.ok { background: var(--ok-soft); color: var(--ok-ink); }
+  .alert.info { background: var(--raised); color: var(--ink); }
+  .empty { padding: 48px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .empty strong { font-size: 16px; font-weight: 500; }
+  .skel { height: 14px; border-radius: 6px; background: var(--raised); }
 
-  /* chips */
-  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px; white-space: nowrap; background: var(--gray-soft); color: var(--ink2); }
-  .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--gray-dot); }
-  .c-ok { background: var(--accent-soft); color: var(--accent-ink); } .c-ok i { background: var(--ok-dot); }
-  .c-rest { background: var(--accent-soft); color: var(--accent-ink); } .c-rest i { background: none; border: 1.5px solid var(--ok-dot); }
+  /* stats: label, mono figure, what it compares to */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
+  .stat { padding: 16px 20px; gap: 4px; }
+  .stat .l { font-size: 13px; color: var(--muted); }
+  .stat .v { font-family: var(--mono); font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .stat .v small { font: 14px var(--sans); color: var(--muted); }
+  .stat .d { font-size: 12px; color: var(--muted); }
+  .kv3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 12px; border-top: 1px solid var(--line2); }
+  .kv3 span { display: block; font-size: 12px; color: var(--muted); } .kv3 b { font: 500 16px var(--mono); font-variant-numeric: tabular-nums; }
+  .qr { align-self: center; width: 220px; max-width: 100%; background: #fff; border-radius: 12px; padding: 8px; }
+  .qr svg, .qr img { display: block; width: 100%; height: auto; }
+
+  /* send timeline */
+  .tl-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .tl-day { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+  .tl-day .bar { height: 6px; }
+  .strip { position: relative; height: 22px; border-radius: 6px; background: var(--raised); overflow: hidden; }
+  .strip .q { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--track) 0 4px, transparent 4px 8px); }
+  .strip .s { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; background: var(--accent); min-width: 3px; }
+  .tl-sum { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 13px; color: var(--ink2); border-top: 1px solid var(--line2); padding-top: 12px; }
+
+  /* import preview */
+  .imp { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+  .imp .tiles4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+  .imp .tiles4 > div, .imp .tiles4 > button { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; text-align: start; min-height: 0; justify-content: stretch; background: var(--card); font-weight: 400; }
+  .imp .tiles4 span { font-size: 12px; color: var(--muted); } .imp .tiles4 b { font: 500 20px var(--mono); }
+  .imp .ctry { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 56px; gap: 10px; align-items: center; font-size: 13px; }
+  .imp .ctry i { width: 10px; height: 10px; border-radius: 3px; }
+  @media (max-width: 1100px) { .imp { grid-template-columns: 1fr; } }
+
+  /* add numbers dialog */
+  dialog.sheet { border: 0; padding: 0; border-radius: 16px; width: min(880px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); background: var(--card); color: var(--ink); box-shadow: var(--float); }
+  dialog.sheet::backdrop { background: rgba(10, 10, 12, .45); }
+  .sheet-head, .sheet-foot { display: flex; align-items: center; gap: 12px; padding: 20px 24px; }
+  .sheet-head { border-bottom: 1px solid var(--line); } .sheet-foot { border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .sheet-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 420px; }
+  .sheet-body > div { padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sheet-body > div:first-child { border-inline-end: 1px solid var(--line); background: var(--bg); }
+  .link-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .link-list li { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--card); display: grid; gap: 8px; }
+  .link-list li.cur { border-color: var(--ink); }
+  .link-list .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--field); font: 500 12px var(--mono); flex: none; }
+  .steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 8px; color: var(--ink2); }
+  .pair-code { font: 500 32px var(--mono); letter-spacing: .12em; }
+  @media (max-width: 760px) { .sheet-body { grid-template-columns: 1fr; } .sheet-body > div:first-child { border-inline-end: 0; border-bottom: 1px solid var(--line); } }
+
+  /* today: messages per hour */
+  .hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 4px; height: 168px; align-items: end; }
+  .hours > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 6px; min-width: 0; }
+  .hours i { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--track); transition: height 150ms var(--ease); }
+  .hours .on i { background: color-mix(in srgb, var(--ink) 22%, transparent); }
+  .hours .now i { background: var(--accent); }
+  .hours b { font: 500 11px var(--mono); min-height: 14px; }
+  .hours span { font: 11px var(--mono); color: var(--muted); min-height: 14px; }
+  .today-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .needs-list { list-style: none; margin: 0 -20px -20px; padding: 0; }
+  .needs-list a { display: grid; gap: 4px; padding: 12px 20px; border-top: 1px solid var(--line2); color: inherit; text-decoration: none; }
+  .needs-list a:hover { background: var(--raised); }
+  .live-camp { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; }
+  .live-camp dl { grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; align-content: start; } .live-camp dt { color: var(--muted); } .live-camp dd { margin: 0; }
+  @media (max-width: 1100px) { .today-grid, .live-camp { grid-template-columns: 1fr; } }
+
+  /* chips: status only */
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; font-weight: 500; font-size: 12px; white-space: nowrap; background: var(--gray-soft); color: var(--ink2); }
+  .chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--gray-dot); }
+  .c-ok { background: var(--ok-soft); color: var(--ok-ink); } .c-ok i { background: var(--ok-dot); }
+  .c-rest { background: var(--ok-soft); color: var(--ok-ink); } .c-rest i { background: none; border: 1.5px solid var(--ok-dot); }
   .c-info { background: var(--info-soft); color: var(--info); } .c-info i { background: var(--info-dot); }
   .c-warn { background: var(--warn-soft); color: var(--warn-ink); } .c-warn i { background: var(--warn-bar); }
   .c-bad { background: var(--danger-soft); color: var(--danger); } .c-bad i { background: var(--danger-bar); }
   .c-done i { background: var(--done-dot); }
   .c-cancel { color: var(--danger); } .c-cancel i { background: var(--danger-bar); opacity: .6; }
-  .live i { animation: pulse 1.6s ease-in-out infinite; }
-  .chip.lg { font-size: 13px; padding: 4px 10px; }
+  .live i { animation: pulse 1.6s ease-in-out infinite; } /* the one allowed pulse: live sending */
+  @keyframes pulse { 50% { opacity: .35; } }
+  .chip.lg { font-size: 13px; height: 24px; }
 
   /* progress */
-  .bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--track); }
-  .bar.thin { height: 8px; flex: 1; min-width: 60px; }
+  .bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--track); }
+  .bar.thin { height: 6px; flex: 1; min-width: 60px; }
   .k-sent { background: var(--accent); } .k-failed { background: var(--danger-bar); } .k-invalid { background: var(--warn-bar); } .k-opted_out { background: var(--gray-dot); }
   .k-pending { background: var(--track); border: 1px solid var(--field); }
-  .big { font-size: 28px; font-weight: 700; } .big span { font-size: 15px; font-weight: 500; color: var(--muted); }
-  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .big { font-family: var(--mono); font-size: 40px; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; } .big span { font-family: var(--sans); font-size: 15px; font-weight: 400; color: var(--muted); }
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding-top: 16px; border-top: 1px solid var(--line2); }
   .tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .tile span:first-child { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
-  .tile b { font-size: 18px; font-weight: 600; }
+  .tile b { font-family: var(--mono); font-size: 20px; font-weight: 500; }
   .key { width: 8px; height: 8px; border-radius: 2px; flex: none; }
 
   /* tabs */
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
   .tabs button { min-height: 44px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); font-weight: 500; }
   .tabs button:hover:not(:disabled) { color: var(--ink); }
-  .tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
-  .tabs .count { color: var(--muted); font-weight: 400; }
-  .split { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  .tabs button:active:not(:disabled) { transform: none; }
+  .tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--ink); }
+  .tabs .count { color: var(--muted); font-weight: 400; font-family: var(--mono); font-size: 12px; }
+  .split { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
   .split > .main-col { flex: 3 1 420px; min-width: 0; }
-  .split > .aside-col { flex: 2 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .split > .aside-col { flex: 2 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
   @media (min-width: 1100px) { .sticky { position: sticky; top: 24px; } }
 
   /* composer */
-  .composer { border: 1px solid var(--field); border-radius: 10px; overflow: hidden; background: var(--card); }
-  .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .composer textarea { border: 0; border-radius: 0; background: var(--card); display: block; min-height: 170px; font: 15px/1.6 "IBM Plex Sans Arabic", Inter, system-ui, sans-serif; padding: 14px; }
+  .composer { border: 1px solid var(--field); border-radius: 12px; overflow: hidden; background: var(--card); }
+  .composer:focus-within { border-color: var(--accent); }
+  .composer textarea { border: 0; border-radius: 0; background: var(--card); display: block; min-height: 170px; font: 16px/1.7 var(--arabic); padding: 14px 16px; }
   .composer textarea:focus-visible { outline: none; }
-  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line2); background: var(--side); }
-  .var { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; font-size: 13px; }
-  .var.dashed { border-style: dashed; border-color: var(--field); background: var(--card); color: var(--ink2); }
-  details summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600; min-height: 32px; display: flex; align-items: center; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line2); background: var(--raised); }
+  .var { min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--field); background: var(--card); color: var(--ink); font-weight: 500; font-size: 13px; }
+  .var.dashed { border-style: dashed; color: var(--ink2); }
+  details summary { cursor: pointer; color: var(--ink2); font-size: 13px; font-weight: 500; min-height: 32px; display: flex; align-items: center; }
   details p { margin-top: 6px; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: var(--seg); padding: 1px 5px; border-radius: 4px; }
-  .attach { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--side); }
-  .attach.dashed { border-style: dashed; }
-  .attach-icon { width: 44px; height: 44px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-ink); display: grid; place-items: center; flex: none; }
+  code { font-family: var(--mono); font-size: 12px; background: var(--raised); padding: 1px 5px; border-radius: 4px; }
+  .attach { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); }
+  .attach.dashed { border-style: dashed; border-color: var(--field); background: none; }
+  .attach-icon { width: 44px; height: 44px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); color: var(--ink2); display: grid; place-items: center; flex: none; }
   .attach-name { display: flex; flex-direction: column; min-width: 0; flex: 1 1 160px; overflow-wrap: anywhere; }
 
-  /* phone preview */
+  /* phone preview: the chat moment */
   .phone { border-radius: 28px; border: 8px solid var(--phone); background: var(--chat); overflow: hidden; }
   .chat-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: var(--chathead); color: #fff; }
-  .chat-head .av { width: 32px; height: 32px; border-radius: 50%; background: #3E6B5E; flex: none; }
+  .chat-head .av { width: 32px; height: 32px; border-radius: 50%; background: #6B7C85; flex: none; }
   .chat-body { padding: 16px 12px; display: flex; flex-direction: column; gap: 10px; min-height: 360px; }
-  .bubble { align-self: flex-end; max-width: 86%; background: var(--bubble); color: var(--bubble-ink); border-radius: 10px 10px 2px 10px; padding: 6px 8px; box-shadow: 0 1px 0 rgba(16,24,40,.08); font: 14px/1.55 "IBM Plex Sans Arabic", Inter, sans-serif; overflow-wrap: anywhere; }
+  .bubble { align-self: flex-end; max-width: 86%; background: var(--bubble); color: var(--bubble-ink); border-radius: 10px 10px 2px 10px; padding: 6px 8px; box-shadow: 0 1px 0 rgba(0,0,0,.08); font: 15px/1.6 var(--arabic); overflow-wrap: anywhere; }
   .bubble .text { white-space: pre-wrap; padding: 2px 2px 0; }
-  .bubble .time { text-align: end; font-size: 11px; color: var(--bubble-meta); }
+  .bubble .time { text-align: end; font: 11px var(--sans); color: var(--bubble-meta); }
   .bubble .media { border-radius: 7px; background: var(--media-ph); min-height: 64px; display: grid; place-items: center; font-size: 12px; padding: 8px; margin-bottom: 4px; overflow: hidden; }
   .bubble img { display: block; max-width: 100%; max-height: 180px; border-radius: 7px; margin-bottom: 4px; object-fit: cover; }
   .chat-empty { margin: auto; text-align: center; color: var(--bubble-meta); max-width: 240px; }
 
   /* sending */
-  .opt { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; font-weight: 400; font-size: 14px; cursor: pointer; }
-  .opt:has(input:checked) { border-color: var(--accent-line); background: var(--accent-tint); }
+  .opt { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; font-weight: 400; font-size: 14px; cursor: pointer; transition: border-color 150ms var(--ease), background-color 150ms var(--ease); }
+  .opt:hover { border-color: var(--field); }
+  .opt:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); }
   .opt-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
-  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
   .pair { display: flex; align-items: center; gap: 6px; font-weight: 400; color: var(--muted); }
-  .pair input { color: var(--ink); flex: 1 1 0; min-width: 56px; padding: 0 8px; }
-  .est { background: var(--est); color: var(--est-ink); border-radius: 14px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+  .pair input { color: var(--ink); flex: 1 1 0; min-width: 56px; padding: 0 8px; font-family: var(--mono); }
+  .est { background: var(--est); color: var(--est-ink); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
   .est .eyebrow { color: var(--est-muted); }
-  .est .val { font-size: 30px; font-weight: 700; color: #fff; }
+  .est .val { font-family: var(--mono); font-size: 28px; font-weight: 500; color: #fff; font-variant-numeric: tabular-nums; }
   .est .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-top: 12px; border-top: 1px solid var(--est-line); }
-  .est .grid b { display: block; font-size: 20px; color: #fff; } .est .grid span { font-size: 12px; color: var(--est-muted); }
+  .est .grid b { display: block; font-family: var(--mono); font-size: 20px; font-weight: 500; color: #fff; } .est .grid span { font-size: 12px; color: var(--est-muted); }
 
   /* tables */
   .table-wrap { overflow-x: auto; position: relative; } /* contains .sr-only cells so they can't widen the page */
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: start; padding: 10px 12px; font-weight: 600; color: var(--muted); background: var(--side); white-space: nowrap; }
+  th { text-align: start; padding: 10px 12px; font-weight: 500; color: var(--muted); background: var(--raised); white-space: nowrap; }
   td { padding: 12px; border-top: 1px solid var(--line2); vertical-align: middle; }
-  th:first-child, td:first-child { padding-inline-start: 22px; } th:last-child, td:last-child { padding-inline-end: 22px; }
+  tbody tr { transition: background-color 150ms var(--ease); } tbody tr:hover { background: var(--accent-tint); }
+  th:first-child, td:first-child { padding-inline-start: 24px; } th:last-child, td:last-child { padding-inline-end: 24px; }
+  td.num, td .num { font-family: var(--mono); font-size: 12.5px; }
   .t-end { text-align: end; }
-  td a.name { font-weight: 600; color: var(--ink); text-decoration: none; } td a.name:hover { color: var(--accent); text-decoration: underline; }
-  .seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--seg); border-radius: 9px; }
+  td a.name { font-weight: 500; color: var(--ink); text-decoration: none; } td a.name:hover { text-decoration: underline; }
+  .seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; background: var(--raised); border-radius: 10px; }
   .seg button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 500; color: var(--muted); }
-  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(16,24,40,.1); }
-  .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--line2); color: var(--muted); font-size: 13px; }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: var(--shadow), 0 0 0 1px var(--line); }
+  .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line2); color: var(--muted); font-size: 13px; }
   .log-item { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line2); overflow-wrap: anywhere; }
   .log-item:first-of-type { border-top: 0; }
-  .log-item time { color: var(--muted); font-size: 13px; min-width: 150px; }
+  .log-item time { color: var(--muted); font: 12px/1.9 var(--mono); min-width: 150px; }
   .sessions { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-  .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  .kv b { display: block; font-size: 16px; font-weight: 600; }
+  .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .kv b { display: block; font-family: var(--mono); font-size: 16px; font-weight: 500; }
 
   /* menu + toasts */
   .menu-wrap { position: relative; }
-  .menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); min-width: 190px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 12px 24px rgba(16,24,40,.14); z-index: 30; display: flex; flex-direction: column; }
-  .menu button { justify-content: flex-start; border: 0; background: none; font-weight: 500; }
-  .menu button:hover, .menu button:focus-visible { background: var(--line2); }
+  .menu { position: absolute; inset-inline-end: 0; top: calc(100% + 6px); min-width: 190px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: var(--float); z-index: 30; display: flex; flex-direction: column; }
+  .menu button { justify-content: flex-start; border: 0; background: none; font-weight: 400; min-height: 36px; }
+  .menu button:hover, .menu button:focus-visible { background: var(--raised); }
   .menu button.danger { color: var(--danger); }
   .toasts { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); inset-inline-end: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 50; max-width: min(420px, calc(100vw - 32px)); pointer-events: none; }
-  .toast { display: flex; align-items: flex-start; gap: 10px; background: var(--toast); color: var(--toast-fg); padding: 10px 8px 10px 14px; border-radius: 10px; box-shadow: 0 8px 20px rgba(16,24,40,.2); pointer-events: auto; overflow-wrap: anywhere; }
+  .toast { display: flex; align-items: flex-start; gap: 10px; background: var(--toast); color: var(--toast-fg); padding: 10px 8px 10px 14px; border-radius: 12px; box-shadow: var(--float); pointer-events: auto; overflow-wrap: anywhere; }
   .toast.error { background: #B42318; color: #fff; } /* fixed: white on the dark-theme danger red is under 4.5:1 */
   .toast button { min-height: 28px; padding: 0 8px; border: 0; background: none; color: inherit; opacity: .8; }
+  /* inbox: list · thread · details, full height */
+  main.full { padding: 0; max-width: none; gap: 0; height: 100vh; }
+  main.full > .banner, main.full > .alert { margin: 16px 24px 0; }
+  .inbox { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr) 300px; grid-template-areas: "list thread ctx"; }
+  .ib-list { grid-area: list; background: var(--card); border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .ib-head { min-height: 72px; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--card); }
+  .ib-tools { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid var(--line); }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pills button { min-height: 28px; border-radius: 999px; padding: 0 12px; font-size: 13px; font-weight: 400; }
+  .pills button[aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent-line); font-weight: 500; }
+  .pills .mono { font-size: 12px; color: var(--muted); }
+  .convs { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+  .convs a { display: flex; flex-direction: column; gap: 4px; padding: 12px 20px 12px 18px; border-bottom: 1px solid var(--line2); border-inline-start: 2px solid transparent; color: inherit; text-decoration: none; transition: background-color 150ms var(--ease); }
+  .convs a:hover { background: var(--accent-tint); color: inherit; }
+  .convs a[aria-current="page"] { background: var(--accent-tint); border-inline-start-color: var(--accent); }
+  .convs .who { font-weight: 500; overflow-wrap: anywhere; } .convs .needs .who { font-weight: 600; }
+  .convs .snip { font-family: var(--arabic); color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+  .convs .needs .snip { color: var(--ink); }
+  .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; background: var(--raised); color: var(--ink2); white-space: nowrap; }
+  .thread { grid-area: thread; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .th-head { min-height: 72px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+  .th-head h2 { font-size: 16px; overflow-wrap: anywhere; }
+  .wall { flex: 1; overflow-y: auto; background: var(--chat); padding: 20px 24px; display: flex; flex-direction: column; gap: 8px; }
+  .wall .bubble { max-width: min(520px, 86%); }
+  .bubble.in { align-self: flex-start; background: var(--bubble-in); border-radius: 10px 10px 10px 2px; }
+  .bubble .from { font: 500 12px/1.4 var(--sans); color: var(--bubble-meta); padding: 2px 2px 4px; }
+  .sorted { align-self: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--bubble-meta); margin: -2px 0 6px; max-width: 86%; }
+  .reply-box { border-top: 1px solid var(--line); background: var(--card); padding: 16px 24px; display: flex; flex-direction: column; gap: 8px; }
+  .reply-box textarea { min-height: 72px; font: 16px/1.6 var(--arabic); }
+  .ctx { grid-area: ctx; background: var(--card); border-inline-start: 1px solid var(--line); overflow-y: auto; padding: 24px 20px; display: flex; flex-direction: column; gap: 20px; }
+  .ctx dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 13px; }
+  .ctx dt { color: var(--muted); } .ctx dd { margin: 0; overflow-wrap: anywhere; }
+  .av { width: 40px; height: 40px; border-radius: 50%; background: var(--raised); color: var(--ink2); display: grid; place-items: center; font-weight: 500; flex: none; }
+  .ib-empty { margin: auto; text-align: center; max-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 24px; }
+  .back { display: none; }
+  @media (max-width: 1199px) {
+    .inbox { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "list thread" "list ctx"; }
+    .ctx { border-inline-start: 0; border-top: 1px solid var(--line); max-height: 25vh; padding: 16px 24px; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 12px 32px; }
+    .ctx dl { flex: 1 1 260px; }
+  }
   .login { max-width: 380px; margin: 14vh auto 0; padding: 0 16px; }
+  .login .card { padding: 28px; gap: 20px; border-radius: 16px; }
   .center { min-height: 60vh; display: grid; place-items: center; color: var(--muted); }
 
   @media (max-width: 760px) {
+    main.full { height: auto; }
+    .inbox { display: block; }
+    .inbox.open .ib-list, .inbox:not(.open) .thread, .inbox:not(.open) .ctx { display: none; }
+    .thread { height: calc(100dvh - 56px); }
+    .ctx { max-height: none; flex-direction: column; padding: 24px 16px; }
+    .th-head, .reply-box, .wall { padding-inline: 16px; }
+    .back { display: inline-flex; }
     .shell { display: block; }
-    .topbar { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 20; padding: 6px 8px; padding-top: max(6px, env(safe-area-inset-top)); background: var(--side); border-bottom: 1px solid var(--line); font-weight: 700; }
-    .topbar button { width: 44px; min-height: 44px; padding: 0; border: 0; background: none; }
-    .side { display: none; position: fixed; inset-block: 0; inset-inline-start: 0; width: min(290px, 85vw); height: auto; z-index: 40; box-shadow: 0 0 40px rgba(0,0,0,.25); }
+    .topbar { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 20; min-height: 56px; padding: 0 8px; padding-top: env(safe-area-inset-top); background: var(--side-bg); color: var(--side-text); font-weight: 600; }
+    .topbar button { width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; }
+    .topbar .mark { width: 24px; height: 24px; border-radius: 7px; background: var(--side-text); color: var(--side-bg); }
+    .side { display: none; position: fixed; inset-block: 0; inset-inline-start: 0; width: min(290px, 85vw); height: auto; z-index: 40; box-shadow: var(--float); }
     .side.open { display: flex; }
-    .scrim.open { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 35; }
-    main { padding: 16px 16px 72px; gap: 16px; }
+    .scrim.open { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 35; }
+    main { padding: 0 16px 72px; gap: 16px; }
     h1 { font-size: 22px; }
+    .page-head { min-height: 0; }
     .card { padding: 16px; }
     .card-head, .pager { padding-inline: 16px; }
     th:first-child, td:first-child { padding-inline-start: 16px; } th:last-child, td:last-child { padding-inline-end: 16px; }
     button, .btn, input, .nav a, .side .logout { min-height: 44px; }
     .var, .seg button, .tabs button, button.sm, .btn.sm { min-height: 44px; }
     .tabs { gap: 0; } .tabs button { padding: 0 10px; }
-    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tiles, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .hours span:not(:empty) { font-size: 10px; } .hours b { font-size: 10px; }
+    .stat { padding: 12px 16px; }
     .head-actions { width: 100%; } .head-actions > * { flex: 1 1 auto; }
     .head-actions .menu-wrap { flex: 0 0 auto; }
-    .big { font-size: 24px; }
+    .big { font-size: 32px; }
     .log-item time { min-width: 0; width: 100%; }
   }
-  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
 <script>
 const STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out'];
 const STATUS_LABEL = { pending: 'Pending', sending: 'Sending', sent: 'Sent', failed: 'Failed', invalid: 'Not on WhatsApp', opted_out: 'Opted out' };
 const RCHIP = { pending: '', sending: 'c-ok live', sent: 'c-ok', failed: 'c-bad', invalid: 'c-warn', opted_out: '' };
+const REPLY_LABEL = { opt_out: 'Wants to stop', complaint: 'Complaint', wrong_number: 'Wrong number', interested: 'Interested', question: 'Question', neutral: 'Neutral', auto_reply: 'Auto-reply', other: 'Other' };
 const MEDIA_LABEL = { image: 'Image', video: 'Video', audio: 'Audio', document: 'Document' };
 const FOOTER_EN = 'Reply STOP to unsubscribe';
 const FOOTER_AR = 'أرسل STOP لإلغاء الاشتراك';
@@ -247,6 +397,10 @@ const HAS_ARABIC = /[؀-ۿ]/;
 const TABS = ['message', 'recipients', 'sending', 'activity'];
 const enc = encodeURIComponent;
 const num = (n) => (Number(n) || 0).toLocaleString();
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const countryLabel = (c, code) => (c === '??' ? 'Unknown country' : `${regionNames.of(c)} +${code}`);
+// choices for numbers written without a country code; anything else is detected from the number itself
+const IMPORT_COUNTRIES = ['EG', 'SA', 'AE', 'KW', 'QA', 'BH', 'OM', 'JO', 'LB', 'IQ', 'LY', 'SD', 'MA'];
 const hm = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 
 function toLocalInput(iso) {
@@ -270,13 +424,15 @@ function remember(key, val) {
 function app() {
   return {
     authed: null, password: '', loginError: '', me: null,
-    view: 'campaigns', id: null, tab: 'message', navOpen: false, menuOpen: false,
+    view: 'today', today: null, id: null, tab: 'message', navOpen: false, menuOpen: false,
     toasts: [], busy: false, loadError: '',
-    campaigns: null, sessions: [], sessionsLoaded: false, sessionsError: '', optouts: null, optText: '', optReason: '',
-    refreshing: false, previewFor: '',
+    campaigns: null, sessions: [], sessDay: null, qr: null, add: null, sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
+    inboxNeeds: 0, convs: null, inboxFilter: 'needs', inboxQ: '', convPhone: null, conv: null, replyText: '', sending: false,
+    contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null,
+    refreshing: false, previewFor: '', reviewing: false,
     campaign: null, recipients: [], page: 1, pages: 1, filteredTotal: 0, events: [], columns: [],
     statusFilter: '', form: null, dirty: false, previews: [], previewTimer: null,
-    countryCode: '', pasteText: '', importResult: null, asDocument: false, testPhone: '',
+    importCountry: '', importCountries: IMPORT_COUNTRIES, regionNames, countryLabel, pasteText: '', importResult: null, importSrc: null, showSkipped: false, asDocument: false, testPhone: '', msgTab: 0, previewVersions: [], previewMedia: [],
     STATUSES, STATUS_LABEL, RCHIP, MEDIA_LABEL, TABS, num, hm,
 
     async init() {
@@ -314,7 +470,6 @@ function app() {
       try {
         this.me = await this.api('GET', '/api/me');
         this.authed = true;
-        this.countryCode ||= this.me.defaultCountryCode || '';
         this.route();
       } catch (e) { if (this.authed !== false) { this.authed = false; this.loginError = e.message; } }
     },
@@ -332,16 +487,18 @@ function app() {
     },
 
     route() {
-      const h = location.hash.slice(1) || '/campaigns';
+      const h = location.hash.slice(1) || '/today';
       const m = h.match(/^\/campaign\/(\d+)/);
-      const view = m ? 'campaign' : h.startsWith('/sessions') ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : 'campaigns';
+      const ib = h.match(/^\/inbox(?:\/(\d+))?/);
+      if (ib && ib[1] !== this.convPhone) Object.assign(this, { convPhone: ib[1] ?? null, conv: null, replyText: '' });
+      const view = m ? 'campaign' : ib ? 'inbox' : h.startsWith('/campaigns') ? 'campaigns' : (h.startsWith('/numbers') || h.startsWith('/sessions')) ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/contacts') ? 'contacts' : 'today';
       Object.assign(this, { view, loadError: '', navOpen: false, menuOpen: false });
       if (view === 'campaign') {
         this.id = +m[1];
         const saved = remember(`wa-tab-${this.id}`);
         this.tab = TABS.includes(saved) ? saved : 'message';
         // keep the old campaign/form objects: nulling them makes Alpine re-run inner bindings before x-if tears down
-        Object.assign(this, { dirty: false, statusFilter: '', page: 1, importResult: null, previews: [], previewFor: '', recipients: [], events: [] });
+        Object.assign(this, { dirty: false, msgTab: 0, statusFilter: '', page: 1, importResult: null, importSrc: null, previews: [], previewFor: '', recipients: [], events: [] });
       }
       this.refresh(false);
     },
@@ -349,10 +506,13 @@ function app() {
       if (quiet && this.refreshing) return; // polls skip; navigation always loads
       this.refreshing = true;
       try {
-        const jobs = [this.loadSessions(false)]; // every view: the sidebar shows session health
-        if (this.view === 'campaigns') jobs.push(this.api('GET', '/api/campaigns').then((r) => { this.campaigns = r.campaigns; }));
+        const jobs = [this.loadSessions(false), this.api('GET', '/api/inbox/count').then((r) => { this.inboxNeeds = r.needs; })]; // every view: the sidebar shows these
+        if (this.view === 'today') jobs.push(this.api('GET', '/api/today').then((r) => { this.today = r; }), this.api('GET', '/api/inbox').then((r) => { this.convs = r.conversations; }));
+        else if (this.view === 'campaigns') jobs.push(this.api('GET', '/api/campaigns').then((r) => { this.campaigns = r.campaigns; }));
         else if (this.view === 'campaign') jobs.push(this.loadCampaign());
-        else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; }));
+        else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; this.unmapped = r.unmapped || []; this.replies = r.replies || []; }));
+        else if (this.view === 'contacts') jobs.push(this.loadContacts());
+        else if (this.view === 'inbox') jobs.push(this.loadInbox());
         await Promise.all(jobs);
         this.loadError = '';
       } catch (e) {
@@ -371,6 +531,7 @@ function app() {
       if (c.status === 'running') {
         if (this.future(c.scheduled_at)) return ['c-info', 'Scheduled'];
         if (this.future(c.paused_until)) return ['c-rest', `Resting until ${hm(c.paused_until)}`];
+        if (c.quiet) return ['c-rest', `Quiet hours until ${c.quiet_end}`];
         return ['c-ok live', 'Sending'];
       }
       return { draft: ['', 'Draft'], paused: ['c-warn', 'Paused'], completed: ['c-done', 'Completed'], cancelled: ['c-cancel', 'Cancelled'] }[c.status] || ['', c.status];
@@ -411,14 +572,50 @@ function app() {
     },
     fillForm(c) {
       this.form = {
-        name: c.name, message: c.message, session_ids: [...(c.session_ids || [])],
+        name: c.name, message: c.message, alt_messages: [...(c.alt_messages || [])], session_ids: [...(c.session_ids || [])],
         min_delay: c.min_delay, max_delay: c.max_delay, daily_cap: c.daily_cap,
         batch_size: c.batch_size, batch_pause: c.batch_pause,
         quiet_start: c.quiet_start || '', quiet_end: c.quiet_end || '',
         check_numbers: !!c.check_numbers, scheduled_local: toLocalInput(c.scheduled_at),
       };
       this.dirty = false;
+      if (this.msgTab > this.form.alt_messages.length) this.msgTab = 0;
       this.schedulePreview();
+    },
+    // the message version being edited: 0 is the main message, the rest are extra versions
+    get curMsg() { return this.msgTab ? this.form.alt_messages[this.msgTab - 1] ?? '' : this.form.message; },
+    set curMsg(v) { if (this.msgTab) this.form.alt_messages[this.msgTab - 1] = v; else this.form.message = v; },
+    get versionCount() { return 1 + (this.form?.alt_messages.length || 0); },
+    addVersion() {
+      // start the new version from the current text, so only the differences need typing
+      this.form.alt_messages.push(this.curMsg);
+      this.msgTab = this.form.alt_messages.length;
+      this.edited(); this.schedulePreview(0);
+      this.$nextTick(() => this.$refs.msg.focus());
+    },
+    removeVersion() {
+      if (!this.msgTab) return;
+      this.form.alt_messages.splice(this.msgTab - 1, 1);
+      this.msgTab = Math.min(this.msgTab, this.form.alt_messages.length);
+      this.edited(); this.schedulePreview(0);
+    },
+    /** Wrap the selected words as a choice: {selected|} with the cursor where the alternative goes. */
+    addChoice() {
+      const ta = this.$refs.msg, v = this.curMsg;
+      const s = ta.selectionStart ?? v.length, e = ta.selectionEnd ?? v.length;
+      const picked = v.slice(s, e).trim();
+      const ins = picked ? `{${picked}|}` : (HAS_ARABIC.test(v) || !v ? '{أهلاً|مساء الخير}' : '{Hi|Hello}');
+      this.curMsg = v.slice(0, s) + ins + v.slice(e);
+      this.edited(); this.schedulePreview();
+      const at = picked ? s + ins.length - 1 : s + ins.length;
+      this.$nextTick(() => { ta.focus(); ta.setSelectionRange(at, at); });
+    },
+    /** How many different texts word choices can make, e.g. {a|b} ... {c|d|e} = 6. */
+    get choiceCount() {
+      // shortcut: counts nested choices as if they were side by side, so "up to" in the label
+      let n = 1;
+      for (const m of (this.curMsg || '').replace(/\{\{[^{}]*\}\}/g, '').matchAll(/\{([^{}]*\|[^{}]*)\}/g)) n *= m[1].split('|').length;
+      return n;
     },
     async save() {
       const { scheduled_local, check_numbers, ...rest } = this.form;
@@ -437,6 +634,7 @@ function app() {
         return;
       }
       if (name === 'start' && this.dirty && !(await this.save())) return;
+      if (name === 'start' && !this.campaign.reviewed && !confirm('This message hasn\'t been checked since it last changed. Start anyway?')) return;
       const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/${name}`));
       if (!r) return;
       if (name === 'duplicate') { this.toast('Duplicated'); location.hash = `#/campaign/${r.campaign.id}`; return; }
@@ -444,8 +642,8 @@ function app() {
       await this.loadCampaign().catch(() => {});
     },
     get progressLine() {
-      const c = this.campaign, e = this.estimate;
-      const pace = e?.eta ? `≈ ${num(e.perHour)}/hour · done in about ${e.eta}` : '';
+      const c = this.campaign, e = this.estimate, done = this.doneLabel(this.timeline);
+      const pace = e?.eta ? `≈ ${num(e.perHour)}/hour · done around ${done || e.eta}` : '';
       if (c.status === 'running') {
         if (this.future(c.scheduled_at)) return `Starts ${this.fmt(c.scheduled_at)}`;
         if (this.future(c.paused_until)) return `Resting until ${hm(c.paused_until)}${pace ? ` · then ${pace}` : ''}`;
@@ -489,66 +687,103 @@ function app() {
     // message editing
     edited() { this.dirty = true; },
     insertAtCursor(text) {
-      const ta = this.$refs.msg, v = this.form.message;
+      const ta = this.$refs.msg, v = this.curMsg;
       const s = ta.selectionStart ?? v.length, e = ta.selectionEnd ?? v.length;
-      this.form.message = v.slice(0, s) + text + v.slice(e);
+      this.curMsg = v.slice(0, s) + text + v.slice(e);
       this.edited(); this.schedulePreview();
       this.$nextTick(() => { ta.focus(); ta.setSelectionRange(s + text.length, s + text.length); });
     },
     addFooter() {
-      const msg = this.form.message;
+      const msg = this.curMsg;
       if (msg.includes(FOOTER_EN) || msg.includes(FOOTER_AR)) return;
-      this.form.message = (msg.trimEnd() + '\n\n' + (HAS_ARABIC.test(msg) ? FOOTER_AR : FOOTER_EN)).trimStart();
+      this.curMsg = (msg.trimEnd() + '\n\n' + (HAS_ARABIC.test(msg) ? FOOTER_AR : FOOTER_EN)).trimStart();
       this.edited(); this.schedulePreview();
     },
     schedulePreview(delay = 400) {
       clearTimeout(this.previewTimer);
       this.previewTimer = setTimeout(async () => {
         const message = this.form?.message || '';
-        if (!message.trim()) { this.previews = []; this.previewFor = ''; return; }
-        if (message === this.previewFor) return; // avoid re-rolling spintax on every poll
-        try { this.previews = (await this.api('POST', '/api/preview', { message, campaignId: this.id })).previews; this.previewFor = message; }
+        const alts = this.form?.alt_messages || [];
+        const media = this.mediaItems.length;
+        const key = JSON.stringify([message, alts, media]);
+        if (![message, ...alts].some((m) => m.trim())) { this.previews = []; this.previewFor = ''; return; }
+        if (key === this.previewFor) return; // avoid re-rolling word choices on every poll
+        try {
+          const r = await this.api('POST', '/api/preview', { message, alts, media, campaignId: this.id });
+          Object.assign(this, { previews: r.previews, previewVersions: r.versions || [], previewMedia: r.media || [], previewFor: key });
+        }
         catch { /* preview is best-effort */ }
       }, delay);
     },
     shuffle() { this.previewFor = ''; this.schedulePreview(0); },
-    get mediaUrl() { return `/api/campaigns/${this.campaign.id}/media?v=${enc((this.campaign.media_path || '').slice(-24))}`; },
+    get mediaUrl() { return this.mediaSrc(0); },
+    mediaSrc(i) { return `/api/campaigns/${this.campaign.id}/media?i=${i}&v=${enc((this.campaign.media_path || '').slice(-24))}${this.campaign.alt_media.length}`; },
+    get mediaItems() {
+      const c = this.campaign;
+      return c?.media_path ? [{ name: c.media_name, type: c.media_type }, ...(c.alt_media || [])] : [];
+    },
 
     // attachment
-    async uploadMedia(ev) {
+    async uploadMedia(ev, add = false) {
       const file = ev.target.files[0];
       if (!file) return;
       const fd = new FormData();
       fd.append('file', file);
       if (this.asDocument) fd.append('asDocument', '1');
-      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/media`, fd), 'Attachment uploaded');
+      if (add) fd.append('add', '1');
+      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/media`, fd), add ? 'Attachment added' : 'Attachment uploaded');
       ev.target.value = '';
-      if (r) this.campaign = r.campaign;
+      if (r) { this.campaign = r.campaign; this.previewFor = ''; this.schedulePreview(0); }
     },
-    async removeMedia() {
-      const r = await this.act(() => this.api('DELETE', `/api/campaigns/${this.id}/media`), 'Attachment removed');
-      if (r) this.campaign = r.campaign;
+    async removeMedia(i = 0) {
+      const r = await this.act(() => this.api('DELETE', `/api/campaigns/${this.id}/media?i=${i}`), 'Attachment removed');
+      if (r) { this.campaign = r.campaign; this.previewFor = ''; this.schedulePreview(0); }
     },
 
     // recipients
+    // importing is two steps: a preview that saves nothing (so the country for local numbers can be changed), then Add
     async importFile(ev) {
       const file = ev.target.files[0];
-      if (!file) return;
-      const fd = new FormData();
-      fd.append('countryCode', this.countryCode);
-      fd.append('file', file);
-      await this.doImport(fd);
       ev.target.value = '';
+      if (!file) return;
+      this.importSrc = { file };
+      await this.previewImport();
     },
     async importPaste() {
       if (!this.pasteText.trim()) return;
-      if (await this.doImport({ text: this.pasteText, countryCode: this.countryCode })) this.pasteText = '';
+      this.importSrc = { text: this.pasteText };
+      await this.previewImport();
     },
-    async doImport(body) {
-      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/recipients`, body));
-      if (r) { this.importResult = r; this.previewFor = ''; await this.loadCampaign().catch(() => {}); }
-      return r;
+    importBody() {
+      const { file, text } = this.importSrc;
+      if (text !== undefined) return { text, country: this.importCountry };
+      const fd = new FormData();
+      if (this.importCountry) fd.append('country', this.importCountry);
+      fd.append('file', file);
+      return fd;
     },
+    async previewImport() {
+      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/recipients?preview=1`, this.importBody()));
+      if (r) Object.assign(this, { importResult: r, showSkipped: false });
+      else this.importSrc = null;
+    },
+    async confirmImport() {
+      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/recipients`, this.importBody()));
+      if (!r) return;
+      if (this.importSrc.text !== undefined) this.pasteText = '';
+      Object.assign(this, { importResult: r, importSrc: null, previewFor: '' });
+      await this.loadCampaign().catch(() => {});
+    },
+    cancelImport() { Object.assign(this, { importResult: null, importSrc: null }); },
+    setImportCountry(c) { this.importCountry = c; if (this.importSrc) this.previewImport(); },
+    downloadSkipped() {
+      const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+      const csv = ['Row,Phone cell,Why it was skipped', ...this.importResult.invalidRows.map((r) => [r.row, q(r.raw), q(r.why)].join(','))].join('\r\n');
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })), download: 'skipped-rows.csv' });
+      a.click();
+      URL.revokeObjectURL(a.href);
+    },
+    countryShade(i) { return i === 0 ? 'var(--accent)' : `color-mix(in srgb, var(--ink) ${Math.max(12, 40 - i * 10)}%, transparent)`; },
     async clearUnsent() {
       if (!confirm('Remove all pending (unsent) recipients from this campaign?')) return;
       const r = await this.act(() => this.api('DELETE', `/api/campaigns/${this.id}/recipients?status=pending`));
@@ -573,18 +808,98 @@ function app() {
     },
     benched(s) { return s.runtime?.benchedUntil > Date.now(); },
     sessChip(s) {
-      if (s.restriction) return ['c-warn', 'Restricted'];
-      if (this.benched(s)) return ['c-warn', 'Benched'];
-      if (s.status === 'ready') return ['c-ok', 'Ready'];
-      return ['', s.status === 'unknown' ? 'Not found' : s.status];
+      if (s.restriction) return ['c-bad', 'Restricted'];
+      if (this.benched(s)) return ['c-warn', `Resting until ${hm(s.runtime.benchedUntil)}`];
+      if (s.status === 'ready') return this.warmDay(s) ? ['c-info', 'Warming up'] : ['c-ok', 'Ready'];
+      return { qr_ready: ['c-info', 'Waiting for scan'], created: ['', 'Not started'], initializing: ['c-info', 'Starting'], authenticating: ['c-info', 'Linking'],
+        disconnected: ['c-warn', 'Disconnected'], action_required: ['c-warn', 'Needs action'], failed: ['c-bad', 'Failed'] }[s.status] || ['', s.status === 'unknown' ? 'Not found' : s.status];
+    },
+    // day 1-7 of the first week after this number's first campaign send, else 0
+    warmDay(s) {
+      if (!s.firstSentAt) return 0;
+      const d = Math.floor((Date.now() - new Date(s.firstSentAt)) / 864e5) + 1;
+      return d <= 7 ? d : 0;
+    },
+    sessNote(s) {
+      if (s.restriction) return `WhatsApp restricted this account: ${s.restriction}. Campaigns skip it until it ends`;
+      if (this.benched(s)) return `${s.runtime.benchWhy || 'Sends kept failing'}, so Sadaa stopped using this number until ${hm(s.runtime.benchedUntil)}. Check that the phone is online and has signal`;
+      if (s.status === 'qr_ready') return 'Scan the code with the phone that has this number to finish linking it';
+      if (s.status === 'created') return 'Added but not started. Press Start to get its QR code';
+      if (['disconnected', 'failed'].includes(s.status)) return 'Not connected. Press Start to reconnect it, or scan a new QR code if WhatsApp unlinked it';
+      if (s.status === 'action_required') return 'Not connected. Open the OpenWA dashboard to see what it needs';
+      if (s.status !== 'ready') return 'OpenWA is starting this number';
+      if (this.warmDay(s)) return `Day ${this.warmDay(s)} of 7. Keep a new number to 20 to 30 new people a day this week`;
+      if (!s.firstSentAt) return 'Not used by a campaign yet. Start slow: 20 to 30 new people a day for the first week';
+      return '';
+    },
+    pct(n, of) { return of ? `${Math.round((n / of) * 1000) / 10}%` : '—'; },
+    get sessStats() {
+      const S = this.sessions, by = (st) => S.filter((s) => s.status === st).length;
+      const ready = S.filter((s) => s.status === 'ready' && !s.restriction && !this.benched(s)).length;
+      const notes = [[by('qr_ready'), 'waiting for scan'], [S.filter((s) => s.restriction).length, 'restricted'], [S.filter((s) => this.benched(s)).length, 'resting'],
+        [S.filter((s) => ['disconnected', 'action_required', 'failed'].includes(s.status)).length, 'disconnected']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`);
+      return { ready, total: S.length, notes: notes.join(', '), sentToday: S.reduce((a, s) => a + s.sentToday, 0) };
+    },
+    async showQr(sid, quiet) {
+      try {
+        const r = await this.api('GET', `/api/sessions/${enc(sid)}/qr`);
+        this.qr = { sid, ...r };
+      } catch (e) { if (!quiet) this.toast(e.message, 'error'); this.qr = null; }
     },
     health(s) { return s.status !== 'ready' ? '' : s.restriction || this.benched(s) ? 'warn' : 'ok'; },
     sessLine(s) {
       return [this.phone(s.phone), `${num(s.sentToday)} of ${num(this.form?.daily_cap)} sent today`,
         this.benched(s) && `resting after errors until ${hm(s.runtime.benchedUntil)}`].filter(Boolean).join(' · ');
     },
-    get estimate() {
-      const f = this.form;
+    get estimate() { return this.form && this.paceOf(this.form, this.campaign.stats.pending); },
+    // day-by-day plan in the campaign's time zone: each day sends until the daily limit, quiet hours or midnight.
+    // shortcut: assumes every picked number stays ready and later days get the full limit (other campaigns on the same numbers share it)
+    get timeline() { return this.form && this.planOf(this.form, this.campaign); },
+    planOf(f, c) {
+      const e = this.paceOf(f, c.stats.pending);
+      if (!e?.pending || !(e.perHour > 0)) return null;
+      const tz = this.me?.tz, cap = Math.max(0, +f.daily_cap || 0);
+      const picked = f.session_ids.map((id) => this.sessions.find((s) => s.id === id)).filter((s) => s && s.status === 'ready' && !s.restriction);
+      if (!picked.length || !cap) return { blocked: true };
+      const parts = (t) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .formatToParts(new Date(t)).map((x) => [x.type, x.type === 'literal' ? x.value : +x.value]));
+      const sched = 'scheduled_local' in f ? fromLocalInput(f.scheduled_local) : f.scheduled_at;
+      const start = Math.max(Date.now(), ...[sched, c.status === 'running' && c.paused_until].filter(Boolean).map((t) => +new Date(t)));
+      const p0 = parts(start), today = parts(Date.now());
+      const isToday = p0.year === today.year && p0.month === today.month && p0.day === today.day;
+      const qs = hmToMin(f.quiet_start), qe = hmToMin(f.quiet_end), quiet = qs !== null && qe !== null && qs !== qe;
+      const open = (from) => (!quiet ? [[from, 1440]] : qs < qe ? [[from, qs], [Math.max(from, qe), 1440]] : [[Math.max(from, qe), qs]]).filter(([a, b]) => b > a);
+      const days = [];
+      let left = e.pending;
+      for (let k = 0; left > 0 && k < 60; k++) {
+        const dayCap = k === 0 && isToday ? picked.reduce((a, s) => a + Math.max(0, cap - s.sentToday), 0) : picked.length * cap;
+        const iv = open(k === 0 ? p0.hour * 60 + p0.minute : 0);
+        const mins = iv.reduce((a, [x, y]) => a + y - x, 0);
+        const n = Math.min(left, dayCap, Math.floor((e.perHour * mins) / 60));
+        let need = (n / e.perHour) * 60, from = null, to = null;
+        for (const [x, y] of iv) { if (need <= 0) break; from ??= x; to = x + Math.min(y - x, need); need -= y - x; }
+        const date = new Date(Date.UTC(p0.year, p0.month - 1, p0.day + k));
+        days.push({ k, n, dayCap, from, to, date, why: n === left ? 'done' : n === dayCap ? 'cap' : 'hours' });
+        left -= n;
+      }
+      const last = [...days].reverse().find((d) => d.n) || days.at(-1);
+      return { days, left, last, quiet, qs, qe, picked: picked.length, cap, perHour: e.perHour, pending: e.pending, isToday,
+        capBound: days.some((d) => d.why === 'cap' && d !== last), running: c.status === 'running' };
+    },
+    doneLabel(t) {
+      if (!t || t.blocked) return '';
+      if (t.left) return 'in over 60 days';
+      return (t.last.k === 0 && t.isToday ? 'today' : this.dayLabel(t.last.date, { weekday: 'long' })) + ' ' + this.hhmm(t.last.to);
+    },
+    hhmm(m) { if (m === null) return ''; const r = Math.round(m); return `${String(Math.floor(r / 60) % 24).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`; },
+    dayLabel(d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) { return d.toLocaleDateString('en-GB', { ...opts, timeZone: 'UTC' }); },
+    dayNote(d, t) {
+      if (d.k === 0 && t.isToday && d.why !== 'done') return d.dayCap ? `limit left today: ${num(d.dayCap)}` : 'today\'s limit is used up';
+      if (d.why === 'done') return d.k ? `the last ${num(d.n)}` : 'all of them';
+      if (d.why === 'cap') return t.picked === 1 ? `the number at its ${num(t.cap)} limit` : `${t.picked} numbers at ${num(t.cap)} each`;
+      return t.quiet ? `stops for quiet hours at ${this.form.quiet_start}` : 'the wait between messages sets the pace';
+    },
+    paceOf(f, pending) {
       const S = f?.session_ids.length;
       if (!S) return null;
       const min = +f.min_delay || 0, avg = (min + Math.max(min, +f.max_delay || 0)) / 2 || 1;
@@ -595,7 +910,6 @@ function app() {
       const quietH = qs === null || qe === null ? 0 : ((qe - qs + 1440) % 1440) / 60;
       const byPace = perHour * (24 - quietH), byCap = (+f.daily_cap || 0) * S;
       const perDay = Math.min(byPace, byCap);
-      const pending = this.campaign.stats.pending;
       let eta = '';
       if (pending && perDay > 0) {
         const days = pending / perDay;
@@ -604,10 +918,148 @@ function app() {
       return { perHour: Math.round(perHour), perDay: Math.round(perDay), eta, pending, S, capBound: byCap < byPace };
     },
 
+    // ---------- add numbers ----------
+    // one row per number to link; each becomes an OpenWA session when its turn comes, then waits for a scan or a code
+    openAdd() {
+      this.add = { items: [this.newItem()], cur: 0, mode: 'qr', qr: null, pairPhone: '', pairCode: '', error: '' };
+      this.$refs.addDlg.showModal();
+      this.addTimer = setInterval(() => this.pollAdd(), 3000);
+    },
+    newItem() {
+      const taken = new Set([...this.sessions.map((s) => s.name), ...(this.add?.items || []).map((i) => i.name)]);
+      let n = this.sessions.length + (this.add?.items.length || 0) + 1;
+      while (taken.has(`number-${n}`)) n++;
+      return { name: `number-${n}`, id: null, state: 'todo', phone: null };
+    },
+    closeAdd() {
+      clearInterval(this.addTimer);
+      if (this.$refs.addDlg.open) this.$refs.addDlg.close();
+      this.add = null;
+      this.loadSessions(true).catch(() => {});
+    },
+    get addItem() { return this.add?.items[this.add.cur]; },
+    async linkItem() {
+      const it = this.addItem;
+      if (!/^[A-Za-z0-9-]{3,50}$/.test(it.name)) { this.add.error = 'Use 3 to 50 letters, numbers or hyphens, like sales-4'; return; }
+      this.add.error = '';
+      it.state = 'creating';
+      try {
+        const r = await this.api('POST', '/api/sessions', { name: it.name });
+        Object.assign(it, { id: r.session.id, state: 'waiting' });
+        if (!r.started) this.add.error = 'OpenWA created the number but didn\'t start it. Press Try again';
+        this.pollAdd();
+      } catch (e) { it.state = 'todo'; this.add.error = e.message; }
+    },
+    async retryStart() {
+      this.add.error = '';
+      try { await this.api('POST', `/api/sessions/${enc(this.addItem.id)}/start`); this.pollAdd(); } catch (e) { this.add.error = e.message; }
+    },
+    async pollAdd() {
+      const it = this.addItem;
+      if (!it || it.state !== 'waiting' || this.add.polling) return;
+      this.add.polling = true;
+      try {
+        const s = (await this.api('GET', '/api/sessions?refresh=1')).sessions.find((x) => x.id === it.id);
+        it.status = s?.status;
+        if (s?.status === 'ready') {
+          Object.assign(it, { state: 'linked', phone: s.phone });
+          Object.assign(this.add, { qr: null, pairCode: '', pairPhone: '' });
+          this.toast(`${it.name} is linked`);
+          this.nextItem();
+        } else if (s?.status === 'qr_ready' && this.add.mode === 'qr') {
+          this.add.qr = await this.api('GET', `/api/sessions/${enc(it.id)}/qr`).catch(() => this.add.qr);
+        }
+      } catch (e) { this.add.error = e.message; } finally { if (this.add) this.add.polling = false; }
+    },
+    nextItem() {
+      const i = this.add.items.findIndex((x, n) => n > this.add.cur && x.state === 'todo');
+      if (i >= 0) Object.assign(this.add, { cur: i, qr: null, pairCode: '', pairPhone: '', error: '' });
+    },
+    skipItem() {
+      // the session stays in OpenWA, waiting for a scan; the Numbers page shows its QR code
+      Object.assign(this.addItem, { state: 'skipped' });
+      this.nextItem();
+    },
+    async getPairCode() {
+      this.add.error = '';
+      try { this.add.pairCode = (await this.api('POST', `/api/sessions/${enc(this.addItem.id)}/pairing-code`, { phone: this.add.pairPhone })).code; }
+      catch (e) { this.add.error = e.message; }
+    },
+    async startSession(id) {
+      await this.act(() => this.api('POST', `/api/sessions/${enc(id)}/start`), 'Starting. The QR code shows here in a few seconds');
+      await this.loadSessions(true).catch(() => {});
+    },
+
+    // ---------- today ----------
+    nowHour() { return +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: this.me?.tz }).format(new Date()); },
+    get todayLine() { return new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', timeZone: this.me?.tz }); },
+    get vsYesterday() {
+      const d = this.today.sent - this.today.sentYesterday;
+      return d ? `${d > 0 ? '+' : '−'}${num(Math.abs(d))} vs this time yesterday` : 'Same as this time yesterday';
+    },
+    get busiest() { const h = this.today.hours, i = h.indexOf(Math.max(...h)); return h[i] ? `${String(i).padStart(2, '0')}:00, ${num(h[i])} messages` : ''; },
+    paceText(c) { return `every ${c.min_delay} to ${c.max_delay} s` + (c.batch_size > 0 && c.batch_pause > 0 ? `, rest ${c.batch_pause} min after ${c.batch_size}` : ''); },
+
+    // ---------- inbox ----------
+    async loadInbox() {
+      const [list, one] = await Promise.all([this.api('GET', '/api/inbox'),
+        this.convPhone ? this.api('GET', `/api/inbox/${this.convPhone}`) : null]);
+      this.convs = list.conversations;
+      if (one) this.setConv(one.conversation);
+    },
+    setConv(c) {
+      const grew = (c.messages.length !== this.conv?.messages.length) || c.phone !== this.conv?.phone;
+      this.conv = c;
+      if (grew) this.$nextTick(() => { const w = this.$refs.wall; if (w) w.scrollTop = w.scrollHeight; });
+    },
+    get inboxCounts() {
+      const c = this.convs || [];
+      return { needs: c.filter((x) => x.needs).length, interested: c.filter((x) => x.label === 'interested').length,
+        question: c.filter((x) => x.label === 'question').length, optout: c.filter((x) => x.opted_out).length, all: c.length };
+    },
+    get convsShown() {
+      const f = this.inboxFilter, q = this.inboxQ.trim().toLowerCase();
+      return (this.convs || []).filter((c) => (f === 'all' || (f === 'needs' ? c.needs : f === 'optout' ? c.opted_out : c.label === f))
+        && (!q || `${c.name} ${c.phone} ${c.text}`.toLowerCase().includes(q.replace(/^\+/, ''))));
+    },
+    convName(c) { return c?.name || this.phone(c?.phone); },
+    initials(c) { return (c?.name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '#'; },
+    labelTag(label) { return { interested: 'c-ok', question: 'c-info', complaint: 'c-bad', wrong_number: 'c-warn', opt_out: 'c-bad' }[label] || ''; },
+    sessName(id) { return this.sessions.find((s) => s.id === id)?.name || id; },
+    when(iso) {
+      if (!iso) return '';
+      const d = new Date(iso), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5);
+      return days === 0 ? hm(iso) : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    },
+    sortedNote(m) {
+      if (m.reason === 'STOP word') return 'Opted out automatically';
+      if (m.opted_out) return `AI: ${m.reason}. Added to opt-outs`;
+      return m.reason ? `AI: ${m.reason}` : '';
+    },
+    async sendReply() {
+      if (!this.replyText.trim() || this.sending) return;
+      this.sending = true;
+      try {
+        const r = await this.act(() => this.api('POST', `/api/inbox/${this.conv.phone}/send`, { text: this.replyText }), 'Reply sent');
+        if (r) { this.replyText = ''; this.setConv(r.conversation); this.refresh(true); }
+      } finally { this.sending = false; }
+    },
+    async convAction(action) {
+      if (action === 'optout' && !confirm(`Stop messaging ${this.convName(this.conv)}? No campaign or reply will reach this number again.`)) return;
+      const r = await this.act(() => this.api('POST', `/api/inbox/${this.conv.phone}`, { action }), action === 'done' ? 'Marked done' : 'Added to opt-outs');
+      if (r) { this.setConv(r.conversation); this.refresh(true); }
+    },
+
     // ---------- sessions ----------
     async loadSessions(force) {
       try {
-        this.sessions = (await this.api('GET', `/api/sessions${force ? '?refresh=1' : ''}`)).sessions;
+        const r = await this.api('GET', `/api/sessions${force ? '?refresh=1' : ''}`);
+        Object.assign(this, { sessions: r.sessions, sessDay: r.day });
+        // keep a shown QR code fresh until the number is linked
+        if (this.qr && this.view === 'sessions') {
+          if (r.sessions.find((x) => x.id === this.qr.sid)?.status === 'qr_ready') this.showQr(this.qr.sid, true);
+          else this.qr = null;
+        }
         this.sessionsError = '';
       } catch (e) {
         if (this.authed === false) throw e;
@@ -616,10 +1068,56 @@ function app() {
       } finally { this.sessionsLoaded = true; }
     },
     async resetSession(id) {
-      if (await this.act(() => this.api('POST', `/api/sessions/${enc(id)}/reset`), 'Session un-benched')) this.loadSessions(false);
+      if (await this.act(() => this.api('POST', `/api/sessions/${enc(id)}/reset`), 'Sadaa will use this number again')) this.loadSessions(false);
     },
 
     // ---------- opt-outs ----------
+    async checkNumbers(on) {
+      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/check`, { on }));
+      if (r) this.campaign = r.campaign;
+    },
+    get checkEta() {
+      // one check every ~5 s per number, limited by how many numbers the campaign uses
+      const n = Math.max(1, this.campaign?.session_ids.length || 1);
+      const min = Math.ceil((this.campaign?.stats.unchecked || 0) * 5.5 / n / 60);
+      return min < 60 ? `about ${min || 1} min` : `about ${Math.round(min / 60 * 10) / 10} hours`;
+    },
+    async loadContacts() {
+      const q = new URLSearchParams({ q: this.contactQ.trim(), page: this.contactPage });
+      const r = await this.api('GET', `/api/contacts?${q}`);
+      Object.assign(this, { contacts: r.contacts, contactTotal: r.total, contactPages: r.pages, contactPage: r.page });
+    },
+    searchContacts() { this.contactPage = 1; this.act(() => this.loadContacts()); },
+    async makeJoinLink() {
+      const r = await this.act(() => this.api('GET', `/api/join-link?phone=${enc(this.joinPhone)}`));
+      if (r) this.join = r;
+    },
+    async replyAction(r, action) {
+      if (action === 'undo' && !confirm(`Remove ${r.phone} from opt-outs? Sadaa will be able to message them again.`)) return;
+      const ok = { optout: 'Added to opt-outs', undo: 'Opt-out removed', retry: '' }[action];
+      if (await this.act(() => this.api('POST', `/api/replies/${r.id}`, { action }), ok)) this.refresh(false);
+    },
+    replyNote(r) {
+      if (r.status === 'review') return r.label ? `Not sure. ${r.reason}` : r.reason;
+      if (r.opted_out) return 'Added to opt-outs';
+      return r.reason;
+    },
+    async reviewMessage() {
+      if (this.dirty && !(await this.save())) return;
+      this.reviewing = true;
+      try {
+        const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/review`));
+        if (r) this.campaign = r.campaign;
+      } finally { this.reviewing = false; }
+    },
+    async useSuggestion(i, text) {
+      if (!confirm(`Replace version ${i + 1} with the suggested text? You can still edit it before saving.`)) return;
+      this.msgTab = i; this.curMsg = text; this.edited(); this.schedulePreview(0);
+      this.toast('Suggestion copied into the editor. Save to keep it');
+    },
+    async dismissUnmapped(id) {
+      if (await this.act(() => this.api('DELETE', `/api/optouts/unmapped/${id}`))) this.refresh(false);
+    },
     async addOptouts() {
       if (!this.optText.trim()) return;
       const r = await this.act(() => this.api('POST', '/api/optouts', { text: this.optText, reason: this.optReason || undefined }));
@@ -644,11 +1142,103 @@ function app() {
 
 <div class="center" :hidden="!(authed === null)">Loading…</div>
 
+<dialog class="sheet" x-ref="addDlg" aria-labelledby="h-add" @close="add && closeAdd()">
+  <template x-if="add">
+    <div>
+      <div class="sheet-head">
+        <div><h2 id="h-add" style="font-size:18px">Add numbers</h2><p class="muted small">Link as many as you need. Each one gets its own code</p></div>
+        <button type="button" class="sm push" aria-label="Close" @click="closeAdd()">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div>
+          <div class="row"><strong style="font-weight:500">Numbers to link</strong><span class="push xs muted" x-text="`${add.items.filter((i) => i.state === 'linked').length} of ${add.items.length} linked`"></span></div>
+          <ol class="link-list">
+            <template x-for="(it, i) in add.items" :key="i">
+              <li :class="i === add.cur && 'cur'">
+                <div class="row" style="flex-wrap:nowrap;gap:10px">
+                  <span class="n" x-text="it.state === 'linked' ? '✓' : i + 1"></span>
+                  <div style="min-width:0"><div class="mono" x-text="it.name"></div>
+                    <div class="xs muted" x-text="it.state === 'linked' ? phone(it.phone) : it.state === 'skipped' ? 'Skipped, waits on the Numbers page' : i === add.cur ? (it.state === 'todo' ? 'Name it, then get its code' : 'Showing its code now') : 'Next'"></div></div>
+                  <span class="chip c-ok push" :hidden="it.state !== 'linked'"><i></i>Linked</span>
+                  <button type="button" class="sm push" :hidden="!(it.state === 'todo' && i !== add.cur)" @click="add.items.splice(i, 1); if (i < add.cur) add.cur--">Remove</button>
+                </div>
+                <div class="field" :hidden="!(i === add.cur && it.state === 'todo')">
+                  <label :for="'add-name-' + i">Name</label>
+                  <input :id="'add-name-' + i" class="mono" x-model.trim="it.name" maxlength="50" pattern="[A-Za-z0-9-]{3,50}" @keydown.enter.prevent="linkItem()" aria-describedby="add-name-help">
+                  <span id="add-name-help" class="xs muted">Letters, numbers and hyphens. Shown on campaigns and in the inbox, and can't be changed later</span>
+                </div>
+              </li>
+            </template>
+          </ol>
+          <button type="button" @click="add.items.push(newItem())">+ Add another number</button>
+          <p class="small muted" style="margin-top:auto">Start a new number slowly: 20 to 30 new people a day for its first week. The Numbers page shows it as warming up.</p>
+        </div>
+
+        <div>
+          <p class="alert" role="alert" :hidden="!add.error" x-text="add.error"></p>
+          <template x-if="addItem && addItem.state === 'todo'">
+            <div class="stack" style="gap:12px">
+              <p style="color:var(--ink2)">Pick a name for this number, then get a code to link it. Have the phone with that number nearby.</p>
+              <button type="button" class="primary" style="align-self:flex-start" @click="linkItem()">Get a code for <span class="mono" x-text="addItem.name"></span></button>
+            </div>
+          </template>
+          <p class="muted" :hidden="!(addItem?.state === 'creating')">Adding the number in OpenWA…</p>
+          <template x-if="addItem?.state === 'waiting'">
+            <div class="stack" style="gap:16px">
+              <div class="seg" role="group" aria-label="How to link" style="align-self:flex-start">
+                <button type="button" :aria-pressed="add.mode === 'qr'" @click="add.mode = 'qr'; pollAdd()">Scan QR code</button>
+                <button type="button" :aria-pressed="add.mode === 'code'" @click="add.mode = 'code'">Phone number code</button>
+              </div>
+              <div class="row" style="align-items:flex-start;gap:24px" :hidden="add.mode !== 'qr'">
+                <ol class="steps" style="flex:1;min-width:220px">
+                  <li>Open WhatsApp on the phone that has this number</li>
+                  <li>Go to Settings, then Linked devices</li>
+                  <li>Tap Link a device and point the camera at this code</li>
+                </ol>
+                <div style="display:grid;gap:8px;justify-items:center">
+                  <div class="qr" :hidden="!add.qr"><img :src="add.qr?.img" :alt="`QR code to link ${addItem.name}`" :hidden="!add.qr?.img"><div x-html="add.qr?.svg || ''" :hidden="!add.qr?.svg"></div></div>
+                  <div class="qr skel" style="height:220px" :hidden="!!add.qr"></div>
+                  <span class="xs muted" x-text="add.qr ? 'Waiting for the scan. The code refreshes by itself' : addItem.status === 'qr_ready' ? 'Loading the code…' : 'OpenWA is starting the number…'"></span>
+                  <button type="button" class="sm" :hidden="!(['created', 'disconnected', 'failed'].includes(addItem.status))" @click="retryStart()">Try again</button>
+                </div>
+              </div>
+              <div class="stack" style="gap:12px" :hidden="add.mode !== 'code'">
+                <p class="small" style="color:var(--ink2)">For a phone that can't scan. Enter its number, then type the code on that phone.</p>
+                <div class="row" style="align-items:flex-end">
+                  <div class="field" style="flex:1;min-width:200px"><label for="add-pair">Phone number</label><input id="add-pair" type="tel" inputmode="tel" dir="ltr" class="mono" x-model.trim="add.pairPhone" placeholder="01012345678" @keydown.enter.prevent="getPairCode()"></div>
+                  <button type="button" @click="getPairCode()" :disabled="!add.pairPhone">Get code</button>
+                </div>
+                <div :hidden="!add.pairCode" class="stack" style="gap:8px">
+                  <span class="pair-code" x-text="(add.pairCode || '').replace(/^(.{4})(.{4})$/, '$1-$2')"></span>
+                  <ol class="steps">
+                    <li>Open WhatsApp on that phone, then Settings and Linked devices</li>
+                    <li>Tap Link a device, then Link with phone number instead</li>
+                    <li>Type this code. It works for a few minutes</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+          </template>
+          <div class="stack" style="gap:8px" :hidden="!(addItem?.state === 'linked' || addItem?.state === 'skipped')">
+            <strong style="font-weight:500" x-text="add.items.every((i) => i.state === 'linked') ? 'All numbers are linked' : 'Nothing left to link here'"></strong>
+            <p class="muted small">Campaigns can use linked numbers now. Add another, or close this.</p>
+          </div>
+        </div>
+      </div>
+      <div class="sheet-foot">
+        <span class="small muted">You can close this. Numbers you haven't linked wait on the Numbers page</span>
+        <button type="button" class="push" :hidden="!(addItem?.state === 'waiting' && add.items.some((x, n) => n > add.cur && x.state === 'todo'))" @click="skipItem()" x-text="`Skip ${addItem?.name}`"></button>
+        <button type="button" class="primary" :class="!(addItem?.state === 'waiting' && add.items.some((x, n) => n > add.cur && x.state === 'todo')) && 'push'" @click="closeAdd()">Done</button>
+      </div>
+    </div>
+  </template>
+</dialog>
+
 <!-- Login -->
 <template x-if="authed === false">
   <main class="login">
     <form class="card" @submit.prevent="login">
-      <div class="brand" style="padding:0"><span class="mark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-5A8 8 0 1 1 21 12z"/></svg></span><h1 style="font-size:20px">WA Campaigns</h1></div>
+      <div class="brand" style="padding:0"><span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span><h1 style="font-size:20px">Sadaa <span lang="ar" style="color:var(--accent);font-weight:500">صدى</span></h1></div>
       <div class="field">
         <label for="pw">Password</label>
         <input id="pw" type="password" x-model="password" autocomplete="current-password" required autofocus>
@@ -663,36 +1253,198 @@ function app() {
 <div class="shell">
   <header class="topbar">
     <button type="button" x-ref="navBtn" aria-label="Open menu" aria-controls="sidenav" :aria-expanded="navOpen" @click="navOpen = true; $nextTick(() => $refs.firstNav.focus())">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
-    <span>WA Campaigns</span>
+    <span class="mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span>
+    <span>Sadaa</span>
   </header>
   <div class="scrim" :class="navOpen && 'open'" @click="navOpen = false"></div>
 
   <aside class="side" id="sidenav" :class="navOpen && 'open'">
-    <div class="brand"><span class="mark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-5A8 8 0 1 1 21 12z"/></svg></span>WA Campaigns</div>
+    <div class="brand"><span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span>Sadaa<span class="ar" lang="ar">صدى</span></div>
     <nav class="nav" aria-label="Main">
-      <a href="#/campaigns" x-ref="firstNav" :aria-current="['campaigns','campaign'].includes(view) && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>Campaigns</a>
-      <a href="#/sessions" :aria-current="view === 'sessions' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Sessions</a>
-      <a href="#/optouts" :aria-current="view === 'optouts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Opt-outs</a>
+      <a href="#/today" x-ref="firstNav" :aria-current="view === 'today' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></svg>Today</a>
+      <a href="#/campaigns" :aria-current="['campaigns','campaign'].includes(view) && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>Campaigns</a>
+      <a href="#/inbox" :aria-current="view === 'inbox' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span class="n" :hidden="!inboxNeeds" x-text="num(inboxNeeds)" :aria-label="`${inboxNeeds} need a reply`"></span></a>
+      <a href="#/numbers" :aria-current="view === 'sessions' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Numbers</a>
+      <a href="#/contacts" :aria-current="view === 'contacts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 0 1 0 8M22 21c0-3-1.5-5.5-4-6.5"/></svg>Contacts</a>
+      <a href="#/optouts" :aria-current="view === 'optouts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Opt-outs</a>
     </nav>
-    <section class="health" aria-label="Session health">
-      <span class="eyebrow">Sessions</span>
+    <section class="health" aria-label="Number health">
+      <span class="eyebrow">Numbers</span>
       <span class="muted" :hidden="!(!sessionsLoaded)">Loading…</span>
       <span class="muted" :hidden="!(sessionsLoaded && sessionsError)">Unavailable</span>
       <span class="muted" :hidden="!(sessionsLoaded && !sessionsError && !sessions.length)">None connected</span>
       <template x-for="s in sessions" :key="s.id">
-        <a href="#/sessions"><span class="hdot" :class="health(s)"></span><span dir="auto" x-text="`${s.name || s.id} · ${num(s.sentToday)} today`"></span><span class="sr-only" x-text="sessChip(s)[1]"></span></a>
+        <a href="#/numbers"><span class="hdot" :class="health(s)"></span><span dir="auto" x-text="`${s.name || s.id} · ${num(s.sentToday)} today`"></span><span class="sr-only" x-text="sessChip(s)[1]"></span></a>
       </template>
     </section>
     <button type="button" class="logout" @click="logout">Log out</button>
   </aside>
 
-  <main>
+  <main :class="view === 'inbox' && 'full'">
     <template x-for="w in (me?.warnings || [])">
-      <div class="banner" role="note"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span x-text="w"></span></div>
+      <div class="banner" role="note"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span x-text="w"></span></div>
     </template>
     <p class="alert" aria-live="polite" :hidden="!(loadError)" x-text="'Could not refresh: ' + loadError"></p>
+
+    <!-- Inbox -->
+    <section class="inbox" :class="convPhone && 'open'" :hidden="!(view === 'inbox')" aria-label="Inbox">
+      <div class="ib-list">
+        <div class="ib-head"><h1 style="font-size:28px">Inbox</h1><span class="muted small push" x-text="inboxCounts.needs ? `${num(inboxCounts.needs)} need a reply` : ''"></span></div>
+        <div class="ib-tools">
+          <div class="field"><label for="ib-q" class="muted" style="font-weight:400">Search</label><input id="ib-q" type="search" x-model="inboxQ" placeholder="Name, number or message"></div>
+          <div class="pills" role="tablist" aria-label="Filter conversations">
+            <template x-for="[k, label] in [['needs', 'Needs reply'], ['interested', 'Interested'], ['question', 'Questions'], ['optout', 'Opted out'], ['all', 'All']]" :key="k">
+              <button type="button" role="tab" :aria-selected="inboxFilter === k" @click="inboxFilter = k"><span x-text="label"></span><span class="mono" :hidden="!inboxCounts[k]" x-text="num(inboxCounts[k])"></span></button>
+            </template>
+          </div>
+        </div>
+        <template x-if="convs === null"><div class="card" style="border:0"><div class="skel" style="width:60%"></div><div class="skel"></div></div></template>
+        <div class="ib-empty" :hidden="!(convs && !convsShown.length)">
+          <strong x-text="convs?.length ? 'Nothing here' : 'No replies yet'"></strong>
+          <p class="muted small" x-text="convs?.length ? (inboxFilter === 'needs' && !inboxQ ? 'Every reply has been answered or marked done' : 'No conversation matches') : 'When people answer a campaign, their replies show up here. The OpenWA webhook has to be set up for that'"></p>
+        </div>
+        <ul class="convs" :hidden="!(convsShown.length)">
+          <template x-for="c in convsShown" :key="c.phone">
+            <li><a :href="'#/inbox/' + c.phone" :class="c.needs && 'needs'" :aria-current="convPhone === c.phone && 'page'">
+              <span class="row" style="flex-wrap:nowrap"><span class="who" dir="auto" x-text="convName(c)"></span><span class="mono muted push xs" x-text="when(c.created_at)"></span></span>
+              <span class="snip" dir="auto" x-text="(c.direction === 'out' ? 'You: ' : '') + c.text"></span>
+              <span class="row xs" style="gap:8px"><span class="tag" :class="c.opted_out ? 'c-bad' : labelTag(c.label)" :hidden="!(c.label || c.opted_out)" x-text="c.opted_out ? 'Opted out' : REPLY_LABEL[c.label]"></span><span class="muted" dir="auto" x-text="c.campaign || ''"></span></span>
+            </a></li>
+          </template>
+        </ul>
+      </div>
+
+      <div class="thread">
+        <div class="ib-empty" :hidden="!!conv"><strong x-text="convPhone ? 'Loading…' : 'Pick a conversation'"></strong><p class="muted small" :hidden="!!convPhone">Replies to your campaigns, newest first on the left.</p></div>
+        <template x-if="conv">
+          <div style="display:contents">
+            <div class="th-head">
+              <a class="back btn sm" href="#/inbox" aria-label="Back to all conversations">←</a>
+              <div style="min-width:0"><h2 dir="auto" x-text="convName(conv)"></h2><p class="xs muted mono" x-text="phone(conv.phone)" :hidden="!conv.name"></p></div>
+              <button type="button" class="sm push" @click="convAction('done')" :disabled="busy" :hidden="!(convs?.find((c) => c.phone === conv.phone)?.needs)">Mark done</button>
+            </div>
+            <div class="wall" x-ref="wall" role="log" aria-label="Conversation">
+              <template x-for="(m, i) in conv.messages" :key="i">
+                <div style="display:contents">
+                  <div class="bubble" :class="m.kind === 'in' && 'in'">
+                    <div class="from" :hidden="m.kind === 'in'" x-text="m.kind === 'campaign' ? `${m.campaign}, from ${sessName(m.session_id)}` : `You replied from ${sessName(m.session_id)}`"></div>
+                    <div class="media" :hidden="!m.media">Attachment</div>
+                    <div class="text" dir="auto" x-text="m.text"></div>
+                    <div class="time"><span x-text="(m.kind === 'campaign' && !m.exact ? 'as written · ' : '') + when(m.at) + (when(m.at).includes(':') ? '' : ' ' + hm(m.at))"></span></div>
+                  </div>
+                  <div class="sorted" :hidden="!(m.kind === 'in' && (m.label || m.reason))">
+                    <span class="tag" :class="labelTag(m.label)" :hidden="!m.label" x-text="REPLY_LABEL[m.label]"></span><span x-text="sortedNote(m)"></span>
+                  </div>
+                </div>
+              </template>
+            </div>
+            <form class="reply-box" @submit.prevent="sendReply">
+              <label for="ib-reply" x-text="`Reply to ${convName(conv)}`"></label>
+              <p class="alert warn" :hidden="!conv.optout">This number opted out, so Sadaa won't message it. If they asked to hear from you again, remove it on the Opt-outs page first.</p>
+              <textarea id="ib-reply" dir="auto" x-model="replyText" :disabled="!!conv.optout || !conv.session_id || sending" @keydown.enter="if ($event.metaKey || $event.ctrlKey) sendReply()" aria-describedby="ib-from"></textarea>
+              <div class="row">
+                <p id="ib-from" class="xs muted" style="flex:1 1 200px" x-text="conv.session_id ? `Replies go from ${sessName(conv.session_id)}, the number that sent them the campaign` : 'No campaign reached this number, so there is no number to reply from'"></p>
+                <button class="primary" type="submit" :disabled="!replyText.trim() || sending || !!conv.optout || !conv.session_id" x-text="sending ? 'Sending…' : 'Send'"></button>
+              </div>
+            </form>
+          </div>
+        </template>
+      </div>
+
+      <aside class="ctx" :hidden="!conv" aria-label="Contact details">
+        <template x-if="conv">
+          <div style="display:contents">
+            <div class="row" style="flex-wrap:nowrap;gap:12px"><span class="av" aria-hidden="true" x-text="initials(conv)"></span>
+              <div style="min-width:0"><strong dir="auto" style="font-weight:500" x-text="convName(conv)"></strong><p class="xs muted mono" x-text="phone(conv.phone)" :hidden="!conv.name"></p></div></div>
+            <dl>
+              <dt>Consent</dt><dd dir="auto" x-text="conv.consent || 'Not recorded'"></dd>
+              <template x-for="m in conv.messages.filter((x) => x.kind === 'campaign').slice(-1)">
+                <div style="display:contents"><dt>Campaign</dt><dd dir="auto" x-text="m.campaign"></dd><dt>Sent</dt><dd x-text="fmt(m.at)"></dd></div>
+              </template>
+              <template x-for="[k, v] in Object.entries(conv.vars).filter(([, v]) => v !== '' && v !== null)" :key="k">
+                <div style="display:contents"><dt dir="auto" x-text="k[0].toUpperCase() + k.slice(1)"></dt><dd dir="auto" x-text="v"></dd></div>
+              </template>
+            </dl>
+            <p class="alert" :hidden="!conv.optout" x-text="conv.optout && `Opted out ${fmtDay(conv.optout.created_at)}: ${conv.optout.reason}`"></p>
+            <div class="field" :hidden="!!conv.optout">
+              <button type="button" class="danger" @click="convAction('optout')" :disabled="busy">Stop messaging this number</button>
+              <p class="xs muted">Adds them to opt-outs, so no campaign reaches this number again</p>
+            </div>
+          </div>
+        </template>
+      </aside>
+    </section>
+
+    <!-- Today -->
+    <section class="stack" :hidden="!(view === 'today')" aria-labelledby="h-today">
+      <div class="page-head">
+        <div><h1 id="h-today">Today</h1><p class="muted" x-text="todayLine + (me?.tz ? `, ${me.tz} time` : '')"></p></div>
+        <a class="btn push" href="#/contacts">Import contacts</a>
+        <button class="primary" type="button" @click="newCampaign" :disabled="busy">New campaign</button>
+      </div>
+      <div class="card" :hidden="!(!today)"><div class="skel" style="width:50%"></div><div class="skel"></div></div>
+      <template x-if="today">
+        <div class="stack">
+          <div class="stats">
+            <div class="card stat"><span class="l">Sent today</span><span class="v" x-text="num(today.sent)"></span><span class="d" x-text="vsYesterday"></span></div>
+            <a class="card stat" href="#/inbox" style="color:inherit;text-decoration:none"><span class="l">Replies</span><span class="v" x-text="num(today.replied)"></span><span class="d" x-text="today.needs ? `${num(today.needs)} need a reply` : 'Nothing waiting for a reply'"></span></a>
+            <div class="card stat"><span class="l">Opted out</span><span class="v" x-text="num(today.optedOut)"></span><span class="d" x-text="today.sent ? `${pct(today.optedOut, today.sent)} of sent` : 'STOP replies and ones you added'"></span></div>
+            <div class="card stat"><span class="l">Not on WhatsApp</span><span class="v" x-text="num(today.notOnWhatsApp)"></span><span class="d">Found by the check, skipped before sending</span></div>
+          </div>
+
+          <div class="today-grid">
+            <div class="card">
+              <div class="row" style="align-items:baseline"><h2>Messages per hour</h2><span class="muted small" x-text="`all numbers, ${me?.tz || 'server'} time`"></span></div>
+              <div class="hours" role="img" :aria-label="`Messages sent per hour today. ${busiest ? 'Busiest hour ' + busiest : 'Nothing sent yet'}`">
+                <template x-for="(v, i) in today.hours" :key="i">
+                  <div :class="{ on: v > 0, now: i === nowHour() }" :title="`${String(i).padStart(2, '0')}:00  ${num(v)} sent`">
+                    <b x-text="v && (i === nowHour() || v === Math.max(...today.hours)) ? num(v) : ''"></b>
+                    <i :style="`height:${v ? Math.max(3, (v / Math.max(...today.hours)) * 100) : 0}%`"></i>
+                    <span x-text="i % 3 === 0 ? String(i).padStart(2, '0') : ''"></span>
+                  </div>
+                </template>
+              </div>
+              <p class="small muted" x-text="`This hour ${num(today.hours[nowHour()])}` + (busiest ? ` · Busiest ${busiest}` : '')"></p>
+            </div>
+
+            <div class="card">
+              <div class="row"><h2>Needs a reply</h2><a class="push small" href="#/inbox">Open inbox</a></div>
+              <p class="muted small" :hidden="!(!(convs || []).some((c) => c.needs))">Every reply has been answered or marked done</p>
+              <ul class="needs-list" :hidden="!((convs || []).some((c) => c.needs))">
+                <template x-for="c in (convs || []).filter((c) => c.needs).slice(0, 5)" :key="c.phone">
+                  <li><a :href="'#/inbox/' + c.phone">
+                    <span class="row" style="flex-wrap:nowrap;gap:8px"><strong dir="auto" style="font-weight:500" x-text="convName(c)"></strong><span class="tag" :class="labelTag(c.label)" :hidden="!c.label" x-text="REPLY_LABEL[c.label]"></span><span class="mono muted push xs" x-text="when(c.created_at)"></span></span>
+                    <span class="small snip" dir="auto" style="color:var(--ink2)" x-text="c.text"></span>
+                  </a></li>
+                </template>
+              </ul>
+            </div>
+          </div>
+
+          <div class="row" style="align-items:baseline"><h2>Sending now</h2><a class="push small" href="#/campaigns">All campaigns</a></div>
+          <div class="card empty" :hidden="!(!today.campaigns.length)">
+            <strong>No campaign is sending</strong>
+            <p class="muted">Start one from Campaigns, or make a new one.</p>
+          </div>
+          <template x-for="c in today.campaigns" :key="c.id">
+            <article class="card live-camp" :aria-label="c.name">
+              <div class="stack" style="gap:12px">
+                <div class="row" style="flex-wrap:nowrap"><h2 dir="auto" x-text="c.name"></h2><span class="chip" :class="chipOf(c)[0]"><i></i><span x-text="chipOf(c)[1]"></span></span><a class="push small" :href="'#/campaign/' + c.id">Open campaign</a></div>
+                <div class="bar" role="img" :aria-label="barLabel(c)"><template x-for="s in segs(c)" :key="s.k"><div :class="'k-' + s.k" :style="`width:${s.w}%`"></div></template></div>
+                <p class="small" style="color:var(--ink2)" x-text="[`${num(c.stats.sent)} of ${num(c.stats.total)} sent`, `${num(c.stats.pending + c.stats.sending)} waiting`, c.stats.failed && `${num(c.stats.failed)} failed`, doneLabel(planOf(c, c)) && `done around ${doneLabel(planOf(c, c))}`].filter(Boolean).join(' · ')"></p>
+              </div>
+              <dl class="kv small" style="margin:0">
+                <dt>Sending from</dt><dd x-text="c.session_ids.map((id) => sessName(id)).join(', ') || '—'"></dd>
+                <dt>Pace</dt><dd x-text="paceText(c)"></dd>
+                <dt>Replies</dt><dd x-text="c.stats.sent ? `${num(c.replied)} so far, ${pct(c.replied, c.stats.sent)} of sent` : '—'"></dd>
+              </dl>
+            </article>
+          </template>
+        </div>
+      </template>
+    </section>
 
     <!-- Campaigns list -->
     <section class="stack" :hidden="!(view === 'campaigns')" aria-labelledby="h-campaigns">
@@ -763,7 +1515,7 @@ function app() {
       <!-- Progress (always visible) -->
       <section class="card" aria-label="Progress">
         <div class="row" style="align-items:baseline;gap:8px 16px">
-          <div class="big num"><span style="color:inherit;font-size:inherit;font-weight:inherit" x-text="num(campaign.stats.sent)"></span> <span x-text="`of ${num(campaign.stats.total)} sent`"></span></div>
+          <div class="big num"><span style="color:inherit;font:inherit" x-text="num(campaign.stats.sent)"></span> <span x-text="`of ${num(campaign.stats.total)} sent`"></span></div>
           <p class="muted push" aria-live="polite" x-text="progressLine"></p>
         </div>
         <div class="bar" role="img" :aria-label="barLabel(campaign)"><template x-for="s in segs(campaign)" :key="s.k"><div :class="'k-' + s.k" :style="`width:${s.w}%`"></div></template></div>
@@ -794,39 +1546,53 @@ function app() {
               <input id="c-name" dir="auto" x-model="form.name">
             </div>
             <div class="field">
-              <label for="c-msg">Message</label>
+              <label for="c-msg" x-text="versionCount > 1 ? `Message · version ${msgTab + 1} of ${versionCount}` : 'Message'"></label>
+              <div class="seg" role="group" aria-label="Message versions" :hidden="!(versionCount > 1 || editable)">
+                <template x-for="i in versionCount" :key="i">
+                  <button type="button" :aria-pressed="msgTab === i - 1" @click="msgTab = i - 1" x-text="`Version ${i}`"></button>
+                </template>
+                <button type="button" @click="addVersion()" :hidden="!(editable && versionCount < 5)" title="Copies this version so you only change what's different">+ Another version</button>
+              </div>
               <div class="composer">
                 <div class="toolbar" role="group" aria-label="Insert into message">
                   <span class="xs muted" style="margin-inline-end:4px">Insert</span>
-                  <template x-for="col in columns" :key="col">
-                    <button type="button" class="var" dir="auto" @click="insertAtCursor('{{' + col + '}}')" x-text="'{{' + col + '}}'"></button>
+                  <template x-for="col in ['name', ...columns.filter((c) => c !== 'name')]" :key="col">
+                    <button type="button" class="var" dir="auto" @click="insertAtCursor('{{' + col + '}}')" :title="`Insert {{${col}}}: each person sees their own ${col}`" x-text="'+ ' + col[0].toUpperCase() + col.slice(1)"></button>
                   </template>
-                  <button type="button" class="var dashed" @click="insertAtCursor('{Hi|Hello|Hey}')" aria-label="Insert spintax example">{ Spintax }</button>
+                  <button type="button" class="var dashed" @click="addChoice()" title="Select a word first to give it alternatives">+ Word choices</button>
                   <button type="button" class="ghost sm push" @click="addFooter()">+ STOP footer</button>
                 </div>
-                <textarea id="c-msg" dir="auto" x-ref="msg" x-model="form.message" @input="edited(); schedulePreview()" aria-describedby="msg-hint"></textarea>
+                <textarea id="c-msg" dir="auto" x-ref="msg" x-model="curMsg" @input="edited(); schedulePreview()" aria-describedby="msg-hint msg-versions"></textarea>
               </div>
-              <p id="msg-hint" class="xs muted" x-text="columns.length ? '{{name|friend}} uses a fallback when empty · {Hi|Hello} picks one at random per person' : 'Import recipients to insert their columns, like {{name}}. {Hi|Hello} picks one at random per person.'"></p>
+              <div class="row" id="msg-versions">
+                <span class="xs muted" x-text="[versionCount > 1 && `${versionCount} versions, each sent to an equal share of people`, choiceCount > 1 && `this version has up to ${num(choiceCount)} wordings`].filter(Boolean).join(' · ')"></span>
+                <button type="button" class="ghost sm danger push" :hidden="!(editable && msgTab)" @click="removeVersion()" x-text="`Remove version ${msgTab + 1}`"></button>
+              </div>
+              <p id="msg-hint" class="xs muted">Select a word and press Word choices to give it alternatives, like <span dir="rtl">{أهلاً|مساء الخير}</span>. Each person gets one at random.</p>
               <details>
-                <summary>How variables and spintax work</summary>
-                <p class="small muted"><code>{{name}}</code> is replaced by the recipient's "name" column. <code>{{name|friend}}</code> uses "friend" when it is empty.
-                  <code>{Hi|Hello|Hey}</code> picks one option at random per message, so messages are not identical. The footer button adds an opt-out line in Arabic when the message is Arabic.</p>
+                <summary>How fields, word choices and versions work</summary>
+                <p class="small muted"><code>{{name}}</code> is replaced by the person's "name" column, and <code>{{name|friend}}</code> uses "friend" when it is empty.
+                  <code>{Hi|Hello|Hey}</code> picks one of the words for each person. Versions are whole alternative messages: Sadaa splits people evenly between them, which is useful to see which one gets more replies.
+                  None of this stops WhatsApp from banning a number. Blocks and reports do that, so keep the opt-out line in every version.</p>
               </details>
             </div>
             <div class="field">
-              <span style="font-weight:600;font-size:13px">Attachment</span>
+              <span style="font-weight:500;font-size:13px">Attachment</span>
               <input type="file" hidden x-ref="mediaInput" @change="uploadMedia($event)">
-              <template x-if="campaign.media_path">
+              <input type="file" hidden x-ref="mediaAdd" @change="uploadMedia($event, true)">
+              <template x-for="(m, i) in mediaItems" :key="i + m.name">
                 <div class="attach">
-                  <span class="attach-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg></span>
-                  <span class="attach-name"><b dir="auto" x-text="campaign.media_name"></b><span class="xs muted" x-text="`${MEDIA_LABEL[campaign.media_type] || campaign.media_type} · the message becomes the caption`"></span></span>
+                  <span class="attach-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg></span>
+                  <span class="attach-name"><b dir="auto" x-text="m.name"></b><span class="xs muted" x-text="`${MEDIA_LABEL[m.type] || m.type} · the message becomes the caption`"></span></span>
                   <span class="row">
-                    <a class="btn sm" :href="mediaUrl" target="_blank" rel="noopener">Preview</a>
-                    <button type="button" class="sm" @click="$refs.mediaInput.click()" :disabled="busy">Replace</button>
-                    <button type="button" class="sm danger" @click="removeMedia()" :disabled="busy">Remove</button>
+                    <a class="btn sm" :href="mediaSrc(i)" target="_blank" rel="noopener">Preview</a>
+                    <button type="button" class="sm" :hidden="!(i === 0)" @click="$refs.mediaInput.click()" :disabled="busy || !editable">Replace</button>
+                    <button type="button" class="sm danger" @click="removeMedia(i)" :disabled="busy || !editable">Remove</button>
                   </span>
                 </div>
               </template>
+              <p class="xs muted" style="margin:0" :hidden="!(mediaItems.length > 1)" x-text="`${mediaItems.length} attachments, each sent to an equal share of people`"></p>
+              <div class="row" :hidden="!(mediaItems.length && mediaItems.length < 5 && editable)"><button type="button" class="sm" @click="$refs.mediaAdd.click()" :disabled="busy">+ Another attachment</button></div>
               <template x-if="!campaign.media_path">
                 <div class="attach dashed">
                   <span class="attach-name"><b>No attachment</b><span class="xs muted">Optional: an image, video, audio or document.</span></span>
@@ -847,22 +1613,64 @@ function app() {
         <aside class="aside-col sticky" aria-label="Preview">
           <div class="row" style="justify-content:space-between">
             <h2>Preview</h2>
-            <button type="button" class="sm" @click="shuffle()" :disabled="!form.message.trim()">Shuffle</button>
+            <button type="button" class="sm" @click="shuffle()" :disabled="!previews.length">Shuffle</button>
           </div>
           <div class="phone">
-            <div class="chat-head"><span class="av"></span><span style="display:flex;flex-direction:column"><b>Recipient</b><span class="xs" style="color:#C7D7D1">3 sample variations</span></span></div>
+            <div class="chat-head"><span class="av"></span><span style="display:flex;flex-direction:column"><b>Recipient</b><span class="xs" style="color:#C7D7D1" x-text="`${previews.length || 3} samples`"></span></span></div>
             <div class="chat-body" aria-live="polite" aria-label="Three sample variations">
               <p class="chat-empty small" :hidden="!(!previews.length)">Type a message to see three sample variations as recipients will get them.</p>
               <template x-for="(p, i) in previews" :key="i">
                 <div class="bubble" dir="auto">
-                  <template x-if="campaign.media_path && campaign.media_type === 'image'"><img :src="mediaUrl" :alt="campaign.media_name"></template>
-                  <div class="media" :hidden="!(campaign.media_path && campaign.media_type !== 'image')" dir="auto" x-text="`${MEDIA_LABEL[campaign.media_type] || 'File'}: ${campaign.media_name}`"></div>
+                  <div class="xs muted" dir="ltr" :hidden="!(versionCount > 1 || mediaItems.length > 1)" x-text="[versionCount > 1 && `Version ${(previewVersions[i] ?? 0) + 1}`, mediaItems.length > 1 && `attachment ${(previewMedia[i] ?? 0) + 1}`].filter(Boolean).join(' · ')"></div>
+                  <template x-if="mediaItems[previewMedia[i] ?? 0]?.type === 'image'"><img :src="mediaSrc(previewMedia[i] ?? 0)" :alt="mediaItems[previewMedia[i] ?? 0].name"></template>
+                  <div class="media" :hidden="!(mediaItems.length && mediaItems[previewMedia[i] ?? 0]?.type !== 'image')" dir="auto" x-text="mediaItems.length ? `${MEDIA_LABEL[mediaItems[previewMedia[i] ?? 0]?.type] || 'File'}: ${mediaItems[previewMedia[i] ?? 0]?.name}` : ''"></div>
                   <div class="text" x-text="p"></div>
                   <div class="time" dir="ltr" x-text="hm(Date.now())"></div>
                 </div>
               </template>
             </div>
           </div>
+          <section class="card" style="padding:14px 16px;gap:10px" aria-labelledby="h-review" :aria-busy="reviewing">
+            <div class="row" style="justify-content:space-between">
+              <h2 id="h-review" style="font-size:15px">Check before sending</h2>
+              <span class="chip" :class="campaign.reviewed ? 'c-ok' : 'c-warn'" :hidden="!(campaign.review)"><i></i><span x-text="campaign.reviewed ? 'Checked' : 'Changed since check'"></span></span>
+            </div>
+            <p class="small muted" style="margin:0" x-text="me?.ai ? 'Rule checks, then Claude reads it as a customer would: is it clear, does it say who you are, can people opt out. It suggests, you decide.' : 'Rule checks for placeholders, links and an opt-out line. AI review is off until ANTHROPIC_API_KEY is set.'"></p>
+            <div><button type="button" @click="reviewMessage()" :disabled="busy || reviewing || !editable" x-text="reviewing ? 'Checking… up to a minute' : (campaign.review ? 'Check again' : 'Check message')"></button></div>
+            <template x-if="campaign.review">
+              <div class="stack" style="gap:8px">
+                <p class="alert ok" style="margin:0" :hidden="!(!campaign.review.checks.length && !campaign.review.aiError)">No rule problems found.</p>
+                <template x-for="(x, k) in campaign.review.checks" :key="k">
+                  <p class="alert" :class="x.level === 'warn' && 'warn'" style="margin:0" x-text="(versionCount > 1 ? `Version ${x.version}: ` : '') + x.text"></p>
+                </template>
+                <p class="alert warn" style="margin:0" :hidden="!(campaign.review.aiError)" x-text="`AI review didn't finish: ${campaign.review.aiError}`"></p>
+                <template x-if="campaign.review.ai">
+                  <div class="stack" style="gap:8px">
+                    <p class="small" style="margin:0" dir="auto" x-text="campaign.review.ai.summary"></p>
+                    <template x-for="(v, i) in campaign.review.ai.versions" :key="i">
+                      <div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:8px">
+                        <b class="small" :hidden="!(campaign.review.ai.versions.length > 1)" x-text="`Version ${i + 1}`"></b>
+                        <div class="row" style="gap:6px">
+                          <template x-for="[ok, label] in [[v.clear, 'Clear'], [v.sender_identified, 'Says who you are'], [v.has_opt_out, 'Opt-out line'], [v.fits_consent, 'Fits why they signed up']]" :key="label">
+                            <span class="chip" :class="ok ? 'c-ok' : 'c-warn'"><i></i><span x-text="(ok ? '' : 'No: ') + label"></span></span>
+                          </template>
+                        </div>
+                        <ul class="small" style="margin:0;padding-inline-start:18px" :hidden="!(v.issues.length)"><template x-for="(t, k) in v.issues" :key="k"><li dir="auto" x-text="t"></li></template></ul>
+                        <template x-if="v.suggestion">
+                          <div class="stack" style="gap:6px">
+                            <span class="xs muted">Suggested version</span>
+                            <p class="small" dir="auto" style="margin:0;white-space:pre-wrap;background:var(--gray-soft);padding:8px 10px;border-radius:8px" x-text="v.suggestion"></p>
+                            <div><button type="button" class="sm" :disabled="!editable" @click="useSuggestion(i, v.suggestion)">Use this text</button></div>
+                          </div>
+                        </template>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+                <span class="xs muted" x-text="`Checked ${fmt(campaign.review.at)}`"></span>
+              </div>
+            </template>
+          </section>
           <form class="card" style="padding:14px 16px;gap:8px" @submit.prevent="testSend()">
             <label for="t-phone">Send a test to your number</label>
             <div class="row" style="flex-wrap:nowrap">
@@ -879,20 +1687,102 @@ function app() {
           <h2 id="h-add">Add recipients</h2>
           <div class="split">
             <div class="main-col stack" style="flex:1 1 260px;gap:12px">
-              <div class="field"><label for="c-cc">Default country code</label>
-                <input id="c-cc" inputmode="numeric" x-model="countryCode" style="max-width:120px"></div>
-              <div class="field"><span style="font-weight:600;font-size:13px">Import a file (.xlsx, .csv, .txt)</span>
+              <div class="field"><span style="font-weight:500;font-size:13px">Import a file (.xlsx, .csv, .txt)</span>
                 <input type="file" hidden x-ref="importInput" accept=".xlsx,.csv,.txt" @change="importFile($event)">
                 <div><button type="button" @click="$refs.importInput.click()" :disabled="busy">Choose file…</button></div>
-                <p class="xs muted">Extra columns become variables. A header row is detected automatically.</p></div>
+                <p class="xs muted">You see what will be added before anything is saved. Extra columns become {{fields}}, and a header row is found automatically.</p></div>
             </div>
             <div class="main-col field" style="flex:1 1 260px">
               <label for="c-paste">Or paste numbers (one per line, "number,name" allowed)</label>
               <textarea id="c-paste" dir="auto" x-model="pasteText" style="min-height:100px"></textarea>
-              <div><button type="button" @click="importPaste()" :disabled="busy || !pasteText.trim()">Add numbers</button></div>
+              <div><button type="button" @click="importPaste()" :disabled="busy || !pasteText.trim()">Preview</button></div>
             </div>
           </div>
-          <p class="alert ok" aria-live="polite" :hidden="!(importResult)" x-text="importResult && `Added ${num(importResult.added)} · ${num(importResult.duplicates)} duplicates · ${num(importResult.invalid)} invalid · ${num(importResult.optedOut)} opted out` + (importResult.columns?.length ? `. Columns: ${importResult.columns.join(', ')}` : '')"></p>
+        </section>
+
+        <template x-if="importResult">
+          <section class="imp" aria-live="polite" aria-labelledby="h-imp">
+            <div class="card stack" style="gap:16px">
+              <div class="row" style="align-items:baseline">
+                <h2 id="h-imp"><span x-text="importResult.preview ? 'Will add' : 'Added'"></span> <span class="num" x-text="num(importResult.added)"></span> <span x-text="importResult.added === 1 ? 'person' : 'people'"></span></h2>
+                <span class="small muted" x-text="`from ${num(importResult.rows)} rows` + (importResult.file ? ` in ${importResult.file}` : ' pasted')"></span>
+                <button type="button" class="sm push" @click="cancelImport()" x-text="importResult.preview ? 'Cancel' : 'Close'"></button>
+              </div>
+
+              <div class="stack" style="gap:8px" :hidden="!importResult.countries.length">
+                <div class="row" style="align-items:baseline"><strong style="font-weight:500">Countries found</strong><span class="xs muted">Numbers starting with +, 00 or a country code were read as written</span></div>
+                <div class="bar" role="img" :aria-label="importResult.countries.map((c) => `${countryLabel(c.country, c.callingCode)} ${c.count}`).join(', ')">
+                  <template x-for="(c, i) in importResult.countries" :key="c.country"><div :style="`width:${c.count / importResult.added * 100}%;background:${countryShade(i)}`"></div></template>
+                </div>
+                <template x-for="(c, i) in importResult.countries" :key="c.country">
+                  <div class="ctry"><i :style="`background:${countryShade(i)}`"></i><span x-text="countryLabel(c.country, c.callingCode)"></span><span class="num" x-text="num(c.count)"></span><span class="num muted t-end" x-text="pct(c.count, importResult.added)"></span></div>
+                </template>
+              </div>
+
+              <div class="alert info row" style="align-items:center;gap:12px" :hidden="!(importResult.assumed.count || (importResult.preview && importCountry))">
+                <p style="flex:1 1 240px;margin:0" x-text="!importResult.assumed.count ? `No number without a country code fits ${regionNames.of(importResult.assumed.country)}. Try another country` : `${num(importResult.assumed.count)} ${importResult.assumed.count === 1 ? 'number has' : 'numbers have'} no country code, like ${importResult.assumed.example}. They fit ${regionNames.of(importResult.assumed.country)}, so Sadaa ${importResult.preview ? 'will add' : 'added'} +${importResult.assumed.callingCode}.`"></p>
+                <div class="field" style="flex:0 1 220px" :hidden="!importResult.preview">
+                  <label for="imp-country">Treat them as</label>
+                  <select id="imp-country" @change="setImportCountry($event.target.value)" :disabled="busy">
+                    <template x-for="c in importCountries" :key="c"><option :value="c" :selected="c === importResult.assumed.country" x-text="countryLabel(c, '') .replace(/ \+$/, '')"></option></template>
+                  </select>
+                </div>
+                <p class="xs" style="margin:0" :hidden="importResult.preview">Wrong country? Use Clear unsent below, then import again and pick the country before adding.</p>
+              </div>
+
+              <div class="tiles4">
+                <div><span x-text="importResult.preview ? 'Will add' : 'Added'"></span><b x-text="num(importResult.added)"></b></div>
+                <div><span>Duplicates skipped</span><b x-text="num(importResult.duplicates)"></b></div>
+                <div><span>Opted out earlier</span><b x-text="num(importResult.optedOut)"></b></div>
+                <div :hidden="!importResult.notOnWhatsapp"><span>Known not on WhatsApp</span><b x-text="num(importResult.notOnWhatsapp || 0)"></b></div>
+                <button type="button" :disabled="!importResult.invalid" @click="showSkipped = !showSkipped" :aria-expanded="showSkipped" :style="importResult.invalid && 'border-color:var(--warn-bar)'">
+                  <span>Not valid</span><b x-text="num(importResult.invalid)"></b><span x-show="importResult.invalid" x-text="showSkipped ? 'Hide them' : 'See them'" style="color:var(--ink2);text-decoration:underline"></span>
+                </button>
+              </div>
+
+              <div class="stack" style="gap:8px" :hidden="!(showSkipped && importResult.invalid)">
+                <div class="table-wrap"><table>
+                  <thead><tr><th scope="col" style="width:64px">Row</th><th scope="col">Phone cell</th><th scope="col">Why it was skipped</th></tr></thead>
+                  <tbody><template x-for="r in importResult.invalidRows.slice(0, 50)" :key="r.row"><tr><td class="num" x-text="r.row"></td><td class="mono" dir="ltr" x-text="r.raw || '—'"></td><td x-text="r.why"></td></tr></template></tbody>
+                </table></div>
+                <div class="row"><span class="small muted" :hidden="importResult.invalid <= 50" x-text="`and ${num(importResult.invalid - 50)} more`"></span><button type="button" class="sm push" @click="downloadSkipped()">Download skipped rows (CSV)</button></div>
+              </div>
+
+              <div class="row" :hidden="!importResult.preview">
+                <button type="button" class="primary" @click="confirmImport()" :disabled="busy || !importResult.added" x-text="importResult.added ? `Add ${num(importResult.added)} ${importResult.added === 1 ? 'person' : 'people'}` : 'Nothing new to add'"></button>
+                <span class="small muted">Nothing is saved until you add them</span>
+              </div>
+            </div>
+
+            <div class="card stack" style="gap:12px" :hidden="!importResult.samples.length">
+              <div class="row" style="align-items:baseline"><strong style="font-weight:500">Columns</strong><span class="xs muted" x-text="importResult.phoneColumn ? 'found in row 1' : 'from the pasted lines'"></span></div>
+              <div class="table-wrap"><table>
+                <thead><tr>
+                  <th scope="col" x-text="(importResult.phoneColumn?.name || 'Phone') + (importResult.phoneColumn ? ' · ' + importResult.phoneColumn.letter : '')"></th>
+                  <template x-for="col in importResult.columns.slice(0, 2)" :key="col"><th scope="col" x-text="col + (importResult.columnLetters?.[col] ? ' · ' + importResult.columnLetters[col] : '')"></th></template>
+                </tr></thead>
+                <tbody><template x-for="(r, i) in importResult.samples" :key="i"><tr>
+                  <td><div class="mono" dir="ltr" x-text="r.raw"></div><div class="xs muted" x-text="r.callingCode ? (r.assumed ? `+${r.callingCode} added` : `read as +${r.callingCode}`) : ''"></div></td>
+                  <template x-for="col in importResult.columns.slice(0, 2)" :key="col"><td dir="auto" x-text="r.vars[col] || '—'"></td></template>
+                </tr></template></tbody>
+              </table></div>
+              <p class="xs muted" style="margin:0" x-text="importResult.columns.length ? `Every column except the phone becomes a {{field}} you can use in the message: ${importResult.columns.map((c) => '{{' + c + '}}').join(', ')}` : 'No other columns, so only the phone number is used'"></p>
+            </div>
+          </section>
+        </template>
+
+        <section class="card" aria-labelledby="h-check" :hidden="!(campaign.stats.total)">
+          <div class="row">
+            <h2 id="h-check">Check numbers for WhatsApp</h2>
+            <span class="push small muted" aria-live="polite" x-text="campaign.checking ? (campaign.stats.unchecked ? `Checking · ${num(campaign.stats.unchecked)} left · ${checkEta}` : 'Finishing') : campaign.stats.unchecked ? `${num(campaign.stats.unchecked)} not checked yet` : 'All checked'"></span>
+          </div>
+          <p class="small" style="margin:0" x-text="`${num(campaign.stats.pending - campaign.stats.unchecked)} on WhatsApp · ${num(campaign.stats.invalid)} not on WhatsApp`"></p>
+          <p class="xs muted" style="margin:0">Sadaa looks numbers up slowly, a few seconds apart, from the numbers picked on the Sending tab, so the list isn't checked in one burst. Numbers not on WhatsApp are skipped. A check stays good for 7 days.</p>
+          <div class="row" :hidden="!(editable)">
+            <button type="button" class="primary" :hidden="!(!campaign.checking && campaign.stats.unchecked)" @click="checkNumbers(true)" :disabled="busy || !campaign.session_ids.length" x-text="`Check ${num(campaign.stats.unchecked)} numbers`"></button>
+            <button type="button" :hidden="!(campaign.checking)" @click="checkNumbers(false)" :disabled="busy">Stop checking</button>
+            <span class="xs muted" :hidden="!(!campaign.session_ids.length)">Pick a number on the Sending tab first</span>
+          </div>
         </section>
 
         <section class="card flush" aria-labelledby="h-rtable">
@@ -941,11 +1831,54 @@ function app() {
       </div>
 
       <!-- Sending tab -->
+      <section class="card stack" style="gap:16px" aria-labelledby="h-tl" :hidden="!(tab === 'sending' && timeline)">
+        <template x-if="timeline && !timeline.blocked">
+          <div class="stack" style="gap:16px">
+            <div class="row" style="align-items:flex-start">
+              <div><h2 id="h-tl">When this campaign will send</h2>
+                <p class="small muted" x-text="(timeline.running ? 'At the current settings, from now. ' : 'If you start now, with the settings below. ') + `${me?.tz || 'Server'} time`"></p></div>
+              <div class="push" style="text-align:end">
+                <div class="xs muted">Done around</div>
+                <div style="font:500 22px var(--mono)" x-text="doneLabel(timeline).replace(/^./, (x) => x.toUpperCase())"></div>
+                <div class="xs muted" x-text="timeline.days.length === 1 ? 'All in one day' : timeline.capBound ? 'Slowed by the daily limit, not the wait time' : timeline.quiet ? 'Slowed by quiet hours and the wait time' : 'The wait between messages sets the pace'"></div>
+              </div>
+            </div>
+            <div class="tl-days">
+              <template x-for="d in timeline.days.slice(0, 7)" :key="d.k">
+                <div class="tl-day">
+                  <div class="row" style="align-items:baseline;flex-wrap:nowrap"><span class="small" x-text="dayLabel(d.date) + (d.k === 0 && timeline.isToday ? ', today' : '')"></span><b class="push" style="font:500 20px var(--mono)" x-text="num(d.n)"></b></div>
+                  <div class="bar" role="img" :aria-label="`${num(d.n)} of ${num(d.dayCap)} allowed`"><div class="k-sent" :style="`width:${d.dayCap ? (d.n / d.dayCap) * 100 : 0}%`"></div></div>
+                  <span class="xs muted" x-text="dayNote(d, timeline)"></span>
+                  <div class="strip" role="img" :aria-label="d.n ? `Sends from ${hhmm(d.from)} to ${hhmm(d.to)}` : 'Nothing sent'">
+                    <template x-if="timeline.quiet && timeline.qs < timeline.qe"><div class="q" :style="`left:${timeline.qs / 14.4}%;width:${(timeline.qe - timeline.qs) / 14.4}%`"></div></template>
+                    <template x-if="timeline.quiet && timeline.qs > timeline.qe"><div><div class="q" :style="`left:0;width:${timeline.qe / 14.4}%`"></div><div class="q" :style="`left:${timeline.qs / 14.4}%;right:0`"></div></div></template>
+                    <div class="s" :hidden="!d.n" :style="`left:${d.from / 14.4}%;width:${(d.to - d.from) / 14.4}%`"></div>
+                  </div>
+                  <span class="xs mono muted" x-text="d.n ? `${hhmm(d.from)} to ${hhmm(d.to)}` : '—'"></span>
+                </div>
+              </template>
+              <div class="tl-day" :hidden="timeline.days.length <= 7" style="align-content:center">
+                <span class="small" x-text="`and ${timeline.days.length - 7} more days`"></span>
+                <span class="xs muted" x-text="`${num(timeline.days.slice(7).reduce((a, d) => a + d.n, 0))} more messages`"></span>
+              </div>
+            </div>
+            <div class="tl-sum">
+              <span x-text="`${num(timeline.pending)} to send`"></span>
+              <span x-text="`At most ${num(timeline.picked * timeline.cap)} a day, ${num(timeline.cap)} per number`"></span>
+              <span x-text="`About ${num(timeline.perHour)} an hour while sending`"></span>
+              <span :hidden="!timeline.quiet" x-text="`Quiet hours ${form.quiet_start} to ${form.quiet_end}`"></span>
+            </div>
+            <p class="xs muted" style="margin:0">A plan, not a promise: it assumes the picked numbers stay ready. Other campaigns on the same numbers share their daily limit, and numbers found not on WhatsApp are skipped.</p>
+          </div>
+        </template>
+        <p class="alert warn" :hidden="!timeline?.blocked">None of the picked numbers can send right now, or the daily limit is 0, so there's no timeline yet.</p>
+      </section>
+
       <div class="split" id="panel-sending" role="tabpanel" aria-labelledby="tab-sending" tabindex="0" :hidden="!(tab === 'sending')">
         <fieldset class="main-col stack" :disabled="!editable" @input="edited()" @change="edited()">
           <section class="card" aria-labelledby="h-sess" style="gap:12px">
             <h2 id="h-sess">Send from</h2>
-            <p class="alert" :hidden="!(sessionsError)" x-text="'Sessions unavailable: ' + sessionsError"></p>
+            <p class="alert" :hidden="!(sessionsError)" x-text="'Numbers unavailable: ' + sessionsError"></p>
             <div role="group" aria-labelledby="h-sess" style="display:grid;gap:10px">
               <template x-for="s in sessionChoices" :key="s.id">
                 <label class="opt">
@@ -962,12 +1895,12 @@ function app() {
           <section class="card" aria-labelledby="h-pace">
             <div><h2 id="h-pace">Pacing</h2><p class="muted">Slower is safer. New numbers should stay at 20–30 a day for the first week.</p></div>
             <div class="grid3">
-              <div class="field"><span style="font-weight:600;font-size:13px">Wait between messages</span>
+              <div class="field"><span style="font-weight:500;font-size:13px">Wait between messages</span>
                 <span class="pair"><input type="number" min="5" aria-label="Minimum seconds between messages" x-model.number="form.min_delay">–<input type="number" min="5" aria-label="Maximum seconds between messages" x-model.number="form.max_delay">s</span></div>
               <div class="field"><label for="f-cap">Daily limit per number</label><input id="f-cap" type="number" min="1" x-model.number="form.daily_cap"></div>
-              <div class="field"><span style="font-weight:600;font-size:13px">Rest</span>
+              <div class="field"><span style="font-weight:500;font-size:13px">Rest</span>
                 <span class="pair">every <input type="number" min="1" aria-label="Rest every N messages" x-model.number="form.batch_size"> for <input type="number" min="0" aria-label="Rest for M minutes" x-model.number="form.batch_pause"> min</span></div>
-              <div class="field"><span style="font-weight:600;font-size:13px" x-text="`Quiet hours (${me?.tz || 'server'} time)`"></span>
+              <div class="field"><span style="font-weight:500;font-size:13px" x-text="`Quiet hours (${me?.tz || 'server'} time)`"></span>
                 <span class="pair"><input type="time" aria-label="Quiet hours start" x-model="form.quiet_start">to<input type="time" aria-label="Quiet hours end" x-model="form.quiet_end"></span></div>
               <div class="field"><label for="f-sch">Start at (your time)</label><input id="f-sch" type="datetime-local" x-model="form.scheduled_local"></div>
               <label class="check" style="align-self:end"><input type="checkbox" x-model="form.check_numbers"> Skip numbers not on WhatsApp</label>
@@ -986,7 +1919,7 @@ function app() {
           <span class="eyebrow">Estimate</span>
           <template x-if="estimate">
             <div style="display:flex;flex-direction:column;gap:14px">
-              <div class="val" x-text="estimate.eta ? '≈ ' + estimate.eta : 'Nothing pending'"></div>
+              <div class="val" x-text="!estimate.eta ? 'Nothing pending' : doneLabel(timeline) ? 'Done ' + doneLabel(timeline) : '≈ ' + estimate.eta"></div>
               <p style="line-height:1.5" x-text="`${num(estimate.pending)} pending, sent from ${estimate.S} number${estimate.S === 1 ? '' : 's'}. ` + (estimate.capBound && estimate.pending > estimate.perDay ? 'The daily limit is what slows this down, not the delay.' : 'The wait between messages sets the pace.')"></p>
               <div class="grid">
                 <div><b x-text="'≈ ' + num(estimate.perHour)"></b><span>per hour</span></div>
@@ -1012,45 +1945,153 @@ function app() {
     </section>
     </template>
 
-    <!-- Sessions -->
+    <!-- Numbers (OpenWA sessions) -->
     <section class="stack" :hidden="!(view === 'sessions')" aria-labelledby="h-sessions">
       <div class="page-head">
-        <div><h1 id="h-sessions">Sessions</h1><p class="muted">Pair new numbers (QR code) in the OpenWA dashboard; they appear here once connected.</p></div>
+        <div><h1 id="h-sessions">Numbers</h1><p class="muted">Each number is a WhatsApp account linked by QR code in OpenWA. Campaigns spread messages across the ones you pick.</p></div>
         <button type="button" class="push" @click="act(() => loadSessions(true))" :disabled="busy">Refresh</button>
+        <button type="button" class="primary" @click="openAdd()">Add numbers</button>
+      </div>
+      <div class="stats" :hidden="!(sessions.length)">
+        <div class="card stat"><span class="l">Ready</span><span class="v" x-text="sessStats.ready"></span><span class="d" x-text="`of ${sessStats.total}` + (sessStats.notes ? `, ${sessStats.notes}` : '')"></span></div>
+        <div class="card stat"><span class="l">Sent today</span><span class="v" x-text="num(sessStats.sentToday)"></span><span class="d" x-text="`Daily limits reset at midnight, ${me?.tz || 'server'} time`"></span></div>
+        <div class="card stat"><span class="l">Replies, last 24 hours</span><span class="v" x-text="num(sessDay?.replied || 0)"></span><span class="d" x-text="sessDay?.sent ? `${pct(sessDay.replied, sessDay.sent)} of ${num(sessDay.sent)} people messaged` : 'No campaign messages in the last 24 hours'"></span></div>
+        <div class="card stat"><span class="l">Opt-outs, last 24 hours</span><span class="v" x-text="num(sessDay?.opted_out || 0)"></span><span class="d" x-text="sessDay?.sent ? `${pct(sessDay.opted_out, sessDay.sent)} of people messaged` : 'Includes STOP replies and ones you added'"></span></div>
       </div>
       <div class="card" :hidden="!(!sessionsLoaded)"><div class="skel" style="width:50%"></div><div class="skel"></div></div>
       <div class="card empty" :hidden="!(sessionsLoaded && !sessions.length && !loadError)">
-        <strong>No sessions found</strong>
-        <p class="muted">Pair a number in the OpenWA dashboard, then press Refresh.</p>
-        <button class="primary" type="button" @click="act(() => loadSessions(true))" :disabled="busy">Refresh</button>
+        <strong>No numbers yet</strong>
+        <p class="muted">Link a WhatsApp number by scanning a QR code with the phone that has it.</p>
+        <button class="primary" type="button" @click="openAdd()">Add numbers</button>
       </div>
+      <div class="row" :hidden="!(sessions.length)" style="align-items:baseline"><h2>Your numbers</h2><span class="muted small">Reply and opt-out rates from the last 7 days</span></div>
       <div class="sessions">
         <template x-for="s in sessions" :key="s.id">
           <article class="card" :aria-label="s.name || s.id">
-            <div class="row">
-              <h2 dir="auto" x-text="s.name || s.id"></h2>
+            <div class="row" style="flex-wrap:nowrap;align-items:flex-start">
+              <div style="min-width:0"><h2 dir="auto" x-text="s.name || s.id"></h2><p class="xs muted mono" x-text="s.phone ? phone(s.phone) : 'Not linked yet'"></p></div>
               <span class="chip push" :class="sessChip(s)[0]"><i></i><span x-text="sessChip(s)[1]"></span></span>
             </div>
-            <p class="muted small" dir="auto" :hidden="!(s.phone || s.pushName)" x-text="[phone(s.phone), s.pushName].filter(Boolean).join(' · ')"></p>
-            <p class="alert warn" :hidden="!(s.restriction)" x-text="'Restricted by WhatsApp: ' + s.restriction + ' (skipped by the sender)'"></p>
-            <p class="alert" :hidden="!(s.lastError)" x-text="'Last error: ' + s.lastError"></p>
-            <div class="kv">
-              <div><span class="xs muted">Sent today</span><b class="num" x-text="num(s.sentToday)"></b></div>
-              <div><span class="xs muted">Next send</span><b x-text="s.runtime.busy ? 'Sending now' : s.runtime.nextAt > Date.now() ? hm(s.runtime.nextAt) : 'Any time'"></b></div>
+            <p class="small" :class="(s.restriction || benched(s)) && 'alert warn'" :style="!(s.restriction || benched(s)) && 'color:var(--ink2)'" :hidden="!sessNote(s)" x-text="sessNote(s)"></p>
+            <p class="alert" :hidden="!(s.lastError && s.status !== 'ready')" x-text="'OpenWA says: ' + s.lastError"></p>
+            <div class="qr" :hidden="!(qr?.sid === s.id)">
+              <template x-if="qr?.sid === s.id && qr.svg"><div x-html="qr.svg" role="img" :aria-label="`QR code to link ${s.name || s.id}`"></div></template>
+              <template x-if="qr?.sid === s.id && qr.img"><img :src="qr.img" :alt="`QR code to link ${s.name || s.id}`"></template>
             </div>
-            <p class="small" style="color:var(--warn)" :hidden="!(s.runtime.fails)" x-text="`${s.runtime.fails} consecutive failures`"></p>
-            <div class="alert warn row" :hidden="!(benched(s) || s.runtime.fails)">
-              <span x-text="benched(s) ? 'Benched until ' + hm(s.runtime.benchedUntil) : 'Failures are counting toward a bench.'"></span>
-              <button type="button" class="sm push" @click="resetSession(s.id)" :disabled="busy">Un-bench</button>
+            <div class="kv3" :hidden="!(s.status === 'ready' || s.week.sent)">
+              <div><span>Sent today</span><b x-text="num(s.sentToday)"></b></div>
+              <div><span>Reply rate</span><b x-text="pct(s.week.replied, s.week.sent)"></b></div>
+              <div><span>Opt-outs</span><b x-text="pct(s.week.opted_out, s.week.sent)"></b></div>
+            </div>
+            <div class="row" :hidden="!(benched(s) || s.runtime.fails || ['qr_ready', 'created', 'disconnected', 'failed'].includes(s.status))">
+              <button type="button" class="sm push" :hidden="!['created', 'disconnected', 'failed'].includes(s.status)" @click="startSession(s.id)" :disabled="busy">Start</button>
+              <span class="small" style="color:var(--warn)" :hidden="!(s.runtime.fails && !benched(s))" x-text="s.runtime.fails === 1 ? 'Last send failed' : `${s.runtime.fails} sends failed in a row`"></span>
+              <button type="button" class="sm push" :hidden="!benched(s)" @click="resetSession(s.id)" :disabled="busy">Use it again now</button>
+              <button type="button" class="sm push" :hidden="!(s.status === 'qr_ready')" @click="qr?.sid === s.id ? (qr = null) : showQr(s.id)" x-text="qr?.sid === s.id ? 'Hide QR code' : 'Show QR code'"></button>
             </div>
           </article>
         </template>
       </div>
     </section>
 
+    <!-- Contacts -->
+    <section class="stack" :hidden="!(view === 'contacts')" aria-labelledby="h-contacts">
+      <div class="page-head"><div><h1 id="h-contacts">Contacts</h1><p class="muted">Everyone you've imported or who joined through your link, with the details from your files. Kept in Sadaa only, not on your phone.</p></div></div>
+      <div class="split">
+        <section class="card main-col" style="flex:1 1 300px" aria-labelledby="h-join">
+          <h2 id="h-join">Join link</h2>
+          <p class="small muted" style="margin:0">Put this QR code at your counter or on your page. Customers scan it and send you <span dir="rtl">اشترك</span>, which adds them here as having asked to hear from you. The webhook must be set up for this to work.</p>
+          <div class="field"><label for="j-phone">Your WhatsApp number</label>
+            <select id="j-phone" x-model="joinPhone" @change="join = null">
+              <option value="">Pick a number</option>
+              <template x-for="s in sessions.filter((x) => x.phone)" :key="s.id"><option :value="s.phone" x-text="`${s.name || s.id} · ${phone(s.phone)}`"></option></template>
+            </select></div>
+          <div><button type="button" class="primary" @click="makeJoinLink()" :disabled="busy || !joinPhone">Make link</button></div>
+          <div class="stack" style="gap:8px" :hidden="!(join)">
+            <div style="width:200px;height:200px;background:#fff" x-html="join?.svg || ''" role="img" aria-label="QR code for the join link"></div>
+            <input readonly dir="ltr" :value="join?.link || ''" @focus="$event.target.select()" aria-label="Join link">
+            <div class="row"><button type="button" class="sm" @click="navigator.clipboard.writeText(join.link).then(() => toast('Link copied'))">Copy link</button></div>
+          </div>
+        </section>
+        <section class="card flush main-col" style="flex:2 1 460px" aria-labelledby="h-clist">
+          <div class="card-head">
+            <h2 id="h-clist">People</h2>
+            <form class="row push" role="search" @submit.prevent="searchContacts()"><input type="search" aria-label="Search name or number" placeholder="Search" x-model="contactQ" style="width:200px"><button type="submit" class="sm">Search</button></form>
+          </div>
+          <div class="card" style="border:0" :hidden="!(contacts === null)"><div class="skel"></div><div class="skel" style="width:70%"></div></div>
+          <div class="empty" :hidden="!(contacts && !contacts.length)"><strong x-text="contactQ ? 'Nobody matches' : 'No contacts yet'"></strong><p class="muted" x-text="contactQ ? 'Try part of the name or number.' : 'Import a list into a campaign, or share your join link.'"></p></div>
+          <div class="table-wrap" :hidden="!(contacts?.length)">
+            <table>
+              <thead><tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">WhatsApp</th><th scope="col">From</th><th scope="col" class="t-end">Sent</th><th scope="col">Last message</th></tr></thead>
+              <tbody>
+                <template x-for="k in (contacts || [])" :key="k.phone">
+                  <tr>
+                    <td><span dir="auto" x-text="k.name || '·'"></span> <span class="chip xs" :hidden="!(k.opted_out)">Opted out</span></td>
+                    <td class="num" dir="ltr" style="white-space:nowrap" x-text="phone(k.phone)"></td>
+                    <td class="small" x-text="k.on_whatsapp === 1 ? 'Yes' : k.on_whatsapp === 0 ? 'No' : 'Not checked'"></td>
+                    <td class="small muted"><span dir="auto" x-text="k.consent === 'join link' ? 'Joined by link' : k.source"></span></td>
+                    <td class="num t-end" x-text="num(k.sent)"></td>
+                    <td class="muted small" style="white-space:nowrap" x-text="k.last_sent ? fmt(k.last_sent) : 'Never'"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <div class="row" style="padding:12px 16px" :hidden="!(contactPages > 1)">
+            <span class="small muted" x-text="`${num(contactTotal)} people · page ${contactPage} of ${contactPages}`"></span>
+            <button type="button" class="sm push" :disabled="busy || contactPage <= 1" @click="contactPage--; act(() => loadContacts())">Previous</button>
+            <button type="button" class="sm" :disabled="busy || contactPage >= contactPages" @click="contactPage++; act(() => loadContacts())">Next</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
     <!-- Opt-outs -->
     <section class="stack" :hidden="!(view === 'optouts')" aria-labelledby="h-optouts">
       <div class="page-head"><div><h1 id="h-optouts">Opt-outs</h1><p class="muted">These numbers are never messaged. STOP replies are added automatically when the webhook is set up.</p></div></div>
+      <section class="card flush" aria-labelledby="h-replies" :hidden="!(replies.length || me?.ai === false)">
+        <div class="card-head"><h2 id="h-replies">Replies sorted by AI</h2><span class="muted push small" x-text="(n => n ? `${num(n)} need you` : '')(replies.filter((r) => r.status === 'review').length)"></span></div>
+        <p class="small muted" style="margin:0;padding:0 16px 12px">Replies from people you messaged that aren't an exact STOP word. Clear opt-outs, complaints and wrong numbers are opted out for you and can be undone. Unclear ones wait here for you.</p>
+        <div class="empty" :hidden="!(me?.ai === false)"><strong>AI is off</strong><p class="muted">Set ANTHROPIC_API_KEY in your server settings to sort replies like "مش عايز رسايل" automatically. Exact STOP words still work without it.</p></div>
+        <div class="table-wrap" :hidden="!(replies.length)">
+          <table>
+            <thead><tr><th scope="col">From</th><th scope="col">Message</th><th scope="col">AI says</th><th scope="col">Received</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              <template x-for="r in replies" :key="r.id">
+                <tr><td><span dir="auto" x-text="r.name || 'No name'"></span> <span class="xs muted" dir="ltr" x-text="r.phone"></span></td>
+                  <td><span dir="auto" x-text="r.text"></span></td>
+                  <td><span class="chip" :class="r.status === 'review' ? 'c-warn' : r.opted_out ? 'c-bad' : 'c-info'"><i></i><span x-text="r.label ? REPLY_LABEL[r.label] : (r.status === 'pending' ? 'Sorting…' : 'Not sorted')"></span></span>
+                    <div class="xs muted" style="margin-top:4px" x-text="replyNote(r)"></div></td>
+                  <td class="muted" style="white-space:nowrap" x-text="fmt(r.created_at)"></td>
+                  <td class="t-end"><div class="row" style="flex-wrap:nowrap;gap:6px;justify-content:flex-end">
+                    <button type="button" class="sm" :hidden="!(r.status === 'review')" @click="replyAction(r, 'optout')" :disabled="busy">Opt out</button>
+                    <button type="button" class="sm" :hidden="!(r.status === 'review' && !r.label && me?.ai)" @click="replyAction(r, 'retry')" :disabled="busy">Try again</button>
+                    <button type="button" class="sm" :hidden="!(r.opted_out)" @click="replyAction(r, 'undo')" :disabled="busy">Undo opt-out</button>
+                    <button type="button" class="sm" :hidden="!(!r.opted_out)" @click="replyAction(r, 'dismiss')" :disabled="busy" x-text="r.status === 'review' ? 'Keep messaging' : 'Done'"></button>
+                  </div></td></tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="h-unmapped" :hidden="!(unmapped.length)">
+        <h2 id="h-unmapped" x-text="unmapped.length === 1 ? '1 reply needs a manual check' : `${num(unmapped.length)} replies need a manual check`"></h2>
+        <p class="small muted" style="margin:0">WhatsApp hid these senders' numbers, so Sadaa couldn't opt them out by itself. Find the chat in WhatsApp, add the number on the left, then press Done.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">From</th><th scope="col">Message</th><th scope="col">Wants</th><th scope="col">Received</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+            <tbody>
+              <template x-for="u in unmapped" :key="u.id">
+                <tr><td><span dir="auto" x-text="u.name || 'No name'"></span> <span class="xs muted" dir="ltr" x-text="u.sender"></span></td>
+                  <td><span dir="auto" x-text="u.text"></span></td>
+                  <td x-text="u.intent === 'stop' ? 'To stop' : 'To join'"></td>
+                  <td class="muted" style="white-space:nowrap" x-text="fmt(u.created_at)"></td>
+                  <td class="t-end"><button type="button" class="sm" @click="dismissUnmapped(u.id)" :disabled="busy">Done</button></td></tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
       <div class="split">
         <form class="card main-col" style="flex:1 1 300px" @submit.prevent="addOptouts()">
           <h2>Block numbers</h2>
@@ -1067,7 +2108,7 @@ function app() {
               <thead><tr><th scope="col">Phone</th><th scope="col">Reason</th><th scope="col">Added</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
               <tbody>
                 <template x-for="o in (optouts || [])" :key="o.phone">
-                  <tr><td class="num" dir="ltr" style="white-space:nowrap" x-text="phone(o.phone)"></td><td><span dir="auto" x-text="o.reason || ''"></span></td><td class="muted" style="white-space:nowrap" x-text="fmt(o.created_at)"></td>
+                  <tr><td><span class="num" dir="ltr" style="white-space:nowrap" x-text="phone(o.phone)"></span> <span class="muted small" dir="auto" :hidden="!(o.name)" x-text="o.name"></span></td><td><span dir="auto" x-text="o.reason || ''"></span></td><td class="muted" style="white-space:nowrap" x-text="fmt(o.created_at)"></td>
                     <td class="t-end"><button type="button" class="sm danger" @click="removeOptout(o.phone)" :aria-label="'Remove +' + o.phone">Remove</button></td></tr>
                 </template>
               </tbody>

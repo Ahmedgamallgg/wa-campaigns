@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseCsv } from 'csv-parse/sync';
 import { readSheet } from 'read-excel-file/node';
 import { config, configWarnings } from './config.js';
-import { db, tx, logEvent } from './db.js';
-import { renderMessage, normalizePhone, mediaTypeFromMime } from './utils.js';
+import { db, tx, logEvent, freshSince } from './db.js';
+import qrcode from 'qrcode-generator';
+import { aiEnabled, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman } from './ai.js';
+import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
-import { getSessions, getRuntime, resetSession, loadMedia, clearMediaCache, todayCount, startWorker } from './worker.js';
+import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MEDIA_DIR = path.join(config.dataDir, 'media');
@@ -19,7 +21,8 @@ const DAY_MS = 86400000;
 const PAGE_SIZE = 50;
 const RECIPIENT_STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out'];
 const PHONE_ALIASES = ['phone', 'number', 'mobile', 'whatsapp', 'tel', 'رقم', 'الرقم', 'موبايل', 'هاتف'];
-const STOP_RE = /^(stop|unsubscribe|cancel|الغاء|إلغاء|ايقاف|توقف)$/i;
+const JOIN_WORD = 'اشترك';
+const NAME_KEYS = /^(name|full ?name|first ?name|customer|client|الاسم|اسم|اسم العميل)$/i;
 
 const app = express();
 // only trust X-Forwarded-For from private-network proxies (Traefik on the Docker network), so the login lockout can't be dodged by a forged header
@@ -54,11 +57,20 @@ function int(v, field, min, max = 1e9) {
 }
 
 const statsStmt = db.prepare('SELECT status, COUNT(*) AS n FROM recipients WHERE campaign_id = ? GROUP BY status');
+// pending recipients whose WhatsApp check is missing or older than a week
+const uncheckedStmt = db.prepare(`SELECT COUNT(*) AS n FROM recipients r LEFT JOIN contacts k ON k.phone = r.phone
+  WHERE r.campaign_id = ? AND r.status = 'pending' AND (k.checked_at IS NULL OR k.checked_at < ?)`);
 function present(c) {
   const stats = { total: 0, pending: 0, sending: 0, sent: 0, failed: 0, invalid: 0, opted_out: 0 };
   for (const r of statsStmt.all(c.id)) { stats[r.status] = r.n; stats.total += r.n; }
-  return { ...c, session_ids: parseJson(c.session_ids, []), stats };
+  stats.unchecked = uncheckedStmt.get(c.id, freshSince()).n;
+  return { ...c, session_ids: parseJson(c.session_ids, []), alt_messages: parseJson(c.alt_messages, []),
+    alt_media: parseJson(c.alt_media, []).map(({ name, type }) => ({ name, type })), stats,
+    review: parseJson(c.review, null), reviewed: c.review_hash === versionsHash(c) };
 }
+
+/** Changes whenever any message version changes, so an old review stops counting. */
+const versionsHash = (c) => crypto.createHash('sha256').update(JSON.stringify(messageList(c))).digest('hex');
 
 const getRow = (id) => db.prepare('SELECT * FROM campaigns WHERE id = ?').get(id);
 const fresh = (id) => present(getRow(id));
@@ -99,12 +111,14 @@ function cellStr(c) {
 }
 
 /** rows (array of arrays) -> { entries: [{raw, vars}], columns } */
-function rowsToEntries(rows, cc) {
-  rows = rows.map((r) => (Array.isArray(r) ? r.map(cellStr) : [])).filter((r) => r.some((c) => c !== ''));
+function rowsToEntries(rows) {
+  // keep each row's number in the file so skipped rows can be pointed out
+  const nums = [];
+  rows = rows.map((r, i) => [Array.isArray(r) ? r.map(cellStr) : [], i + 1]).filter(([r]) => r.some((c) => c !== '')).map(([r, n]) => { nums.push(n); return r; });
   if (!rows.length) return { entries: [], columns: [] };
   const first = rows[0].map((c) => c.toLowerCase());
   // A data row has at least one phone-looking cell; a header row has none (or names a phone alias)
-  const hasHeader = first.some((c) => PHONE_ALIASES.includes(c)) || !first.some((c) => normalizePhone(c, cc));
+  const hasHeader = first.some((c) => PHONE_ALIASES.includes(c)) || !first.some((c) => normalizePhone(c));
   const width = Math.max(...rows.map((r) => r.length));
   const headers = Array.from({ length: width }, (_, i) => (hasHeader && first[i]) || `col${i + 1}`);
   let phoneIdx = 0;
@@ -114,13 +128,16 @@ function rowsToEntries(rows, cc) {
     phoneIdx = exact ?? loose ?? 0;
   }
   const columns = headers.filter((_, i) => i !== phoneIdx);
-  const entries = (hasHeader ? rows.slice(1) : rows).map((r) => {
+  const entries = (hasHeader ? rows.slice(1) : rows).map((r, i) => {
     const vars = {};
     headers.forEach((hd, i) => { if (i !== phoneIdx) vars[hd] = (r[i] ?? '').slice(0, 1000); });
-    return { raw: r[phoneIdx], vars };
+    return { raw: r[phoneIdx], vars, row: nums[hasHeader ? i + 1 : i] };
   });
-  return { entries, columns };
+  return { entries, columns, phoneColumn: { letter: colLetter(phoneIdx), name: hasHeader ? headers[phoneIdx] : '' },
+    columnLetters: Object.fromEntries(headers.map((hd, i) => [hd, colLetter(i)])) };
 }
+
+const colLetter = (i) => (i >= 26 ? colLetter(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
 
 function detectDelimiter(text) {
   const line = text.replace(/^﻿/, '').split(/\r?\n/, 1)[0];
@@ -129,48 +146,89 @@ function detectDelimiter(text) {
   return counts[0][1] > 0 ? counts[0][0] : ',';
 }
 
-async function parseUpload(file, cc) {
+async function parseUpload(file) {
   const ext = path.extname(file.originalname || '').toLowerCase();
   if (ext === '.xlsx') {
     let rows;
     try { rows = await readSheet(file.buffer); } catch (e) { throw fail(400, `Could not read Excel file: ${e.message}`); }
-    return rowsToEntries(rows, cc);
+    return rowsToEntries(rows);
   }
   if (ext === '.csv' || ext === '.txt') {
     const text = file.buffer.toString('utf8');
     let rows;
     try {
-      rows = parseCsv(text, { delimiter: detectDelimiter(text), bom: true, relax_column_count: true, relax_quotes: true, skip_empty_lines: true });
+      rows = parseCsv(text, { delimiter: detectDelimiter(text), bom: true, relax_column_count: true, relax_quotes: true, skip_empty_lines: false }); // blank rows dropped later, row numbers kept
     } catch (e) { throw fail(400, `Could not parse CSV: ${e.message}`); }
-    return rowsToEntries(rows, cc);
+    return rowsToEntries(rows);
   }
   throw fail(400, 'Unsupported file type (use .xlsx, .csv or .txt)');
 }
 
 function parsePasted(text) {
   const entries = [];
-  for (const line of text.split(/\r?\n/)) {
+  for (const [n, line] of text.split(/\r?\n/).entries()) {
     const l = line.trim();
     if (!l) continue;
     const i = l.search(/[,;\t]/);
     const name = i >= 0 ? l.slice(i + 1).trim().slice(0, 1000) : '';
-    entries.push({ raw: i >= 0 ? l.slice(0, i) : l, vars: name ? { name } : {} });
+    entries.push({ raw: i >= 0 ? l.slice(0, i) : l, vars: name ? { name } : {}, row: n + 1 });
   }
   return { entries, columns: entries.some((e) => e.vars.name) ? ['name'] : [] };
 }
 
 // ---------- public routes ----------
 
-app.get('/healthz', (req, res) => res.json({ ok: true }));
-app.use(express.json({ limit: '10mb' }));
-
-app.post('/webhook/openwa/:token', (req, res) => {
-  if (!config.webhookToken || !safeEqual(req.params.token, config.webhookToken)) return res.status(404).json({ error: 'Not found' });
-  res.json({ ok: true });
-  try { handleWebhook(req.body); } catch (e) { console.error('Webhook handling failed:', e.message); }
+// the page can't be framed (clickjacking) and responses aren't sniffed into another type
+app.use((req, res, next) => {
+  res.set({ 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
+  next();
 });
 
-function handleWebhook(body) {
+/**
+ * Block cross-site requests that change things: the login cookie is SameSite=Lax, which still lets a
+ * sibling subdomain POST with it. Browsers send Sec-Fetch-Site or Origin; tools like curl send neither and pass.
+ */
+export function crossSite(req) {
+  const site = req.get('sec-fetch-site');
+  if (site) return site !== 'same-origin' && site !== 'none';
+  const origin = req.get('origin');
+  if (!origin) return false;
+  try { return new URL(origin).host !== req.get('host'); } catch { return true; }
+}
+app.use('/api', (req, res, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && crossSite(req)) return res.status(403).json({ error: 'Cross-site request blocked' });
+  next();
+});
+
+app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+// small bodies for anyone who isn't logged in; the 10 MB parser runs only after the token or login check
+const smallJson = express.json({ limit: '100kb' });
+const bigJson = express.json({ limit: '10mb' });
+
+const webhookAuth = (req, res, next) => (config.webhookToken && safeEqual(req.params.token, config.webhookToken) ? next() : res.status(404).json({ error: 'Not found' }));
+app.post('/webhook/openwa/:token', webhookAuth, bigJson, (req, res) => {
+  res.json({ ok: true });
+  handleWebhook(req.body).catch((e) => console.error('Webhook handling failed:', e.message));
+});
+
+/** Phone digits for a webhook sender, or null. @lid senders need senderPhone or a lookup in OpenWA. */
+async function senderPhone(sender, m, sessionId) {
+  const [user, domain = 'c.us'] = sender.split('@');
+  let digits = domain === 'c.us' || domain === 's.whatsapp.net' ? user.split(':')[0] : null;
+  // [UNVERIFIED-OPENWA] field names from the docs; capture a real message.received before go-live
+  digits ??= [m.senderPhone, m.sender?.phone, m.sender?.phoneNumber].find((v) => typeof v === 'string' || typeof v === 'number');
+  if (!digits && domain === 'lid' && sessionId) {
+    try {
+      const r = await openwa.phoneForLid(sessionId, sender);
+      digits = [r?.phone, r?.phoneNumber, r?.number, typeof r === 'string' ? r : null].find(Boolean);
+    } catch (e) { logEvent(null, 'warn', `Could not look up ${sender.slice(0, 100)}: ${e.message}`); }
+  }
+  const phone = String(digits ?? '').replace(/\D/g, '');
+  return phone.length >= 8 && phone.length <= 15 ? phone : null;
+}
+
+async function handleWebhook(body) {
   if (!body || typeof body !== 'object') return;
   const event = String(body.event ?? body.type ?? '');
   if (event && event !== 'message.received' && event !== 'message') return;
@@ -178,18 +236,79 @@ function handleWebhook(body) {
   if (m.fromMe === true || m.fromMe === 'true' || m.id?.fromMe === true) return;
   if (m.isGroup === true || m.isGroupMsg === true) return;
   const text = [m.body, m.text, m.content].find((v) => typeof v === 'string');
-  if (!text || !STOP_RE.test(text.trim().replace(/[.!?؟\s]+$/, ''))) return;
+  const intent = replyIntent(text);
+  // shortcut: [UNVERIFIED-OPENWA] hasMedia/type are whatsapp-web.js names; check them against a captured message.received
+  const media = !text?.trim() && (m.hasMedia === true || ['image', 'video', 'audio', 'ptt', 'document', 'sticker'].includes(m.type));
+  if (!intent && !text?.trim() && !media) return;
+  const join = intent === 'join';
   const ids = [m.from, m.chatId, m.author].filter((v) => typeof v === 'string');
   if (ids.some((v) => v.endsWith('@g.us'))) return;
   const sender = ids[0];
   if (!sender) return;
-  const [user, domain = 'c.us'] = sender.split('@');
-  // @lid and other ids are not phone numbers; can't map them to a recipient
-  if (domain !== 'c.us' && domain !== 's.whatsapp.net') { logEvent(null, 'warn', `STOP reply from unmappable id ${sender.slice(0, 100)}`); return; }
-  const phone = user.split(':')[0].replace(/\D/g, '');
-  if (phone.length < 8 || phone.length > 15) return;
+  const name = String(m.pushName ?? m.notifyName ?? m.sender?.pushName ?? '').slice(0, 200);
+  const phone = await senderPhone(sender, m, body.sessionId ?? body.session ?? m.sessionId);
+  if (!intent) {
+    // only replies from people a campaign reached; private chats on the same number stay private
+    if (!phone || !wasMessaged(phone)) return;
+    const body = media ? `(${m.type === 'ptt' ? 'voice note' : m.type || 'attachment'}, open WhatsApp to see it)` : text.slice(0, 2000);
+    const sort = aiEnabled() && !media;
+    const { lastInsertRowid } = db.prepare('INSERT INTO replies (phone, name, text, status) VALUES (?, ?, ?, ?)').run(phone, name, body, sort ? 'pending' : 'none');
+    if (sort) await sortReply(Number(lastInsertRowid));
+    return;
+  }
+  if (!phone) {
+    // never drop an opt-out silently: keep it for a person to handle on the Opt-outs page
+    db.prepare('INSERT INTO unmapped_replies (sender, intent, text, name) VALUES (?, ?, ?, ?)').run(sender.slice(0, 200), intent, text.slice(0, 500), name);
+    logEvent(null, 'warn', `${join ? 'Join' : 'STOP'} message from ${sender.slice(0, 100)} needs a manual check: no phone number`);
+    return;
+  }
+  if (join) {
+    // they asked to hear from you, so an earlier opt-out no longer applies
+    tx(() => {
+      db.prepare(`INSERT INTO contacts (phone, name, source, consent) VALUES (?, ?, 'join link', 'join link')
+        ON CONFLICT(phone) DO UPDATE SET consent = 'join link', name = CASE WHEN contacts.name = '' THEN excluded.name ELSE contacts.name END,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`).run(phone, name);
+      db.prepare('DELETE FROM optouts WHERE phone = ?').run(phone);
+    });
+    logEvent(null, 'info', `Joined via link: ${phone}${name ? ` (${name})` : ''}`);
+    return;
+  }
   const added = tx(() => addOptout(phone, 'STOP reply'));
   if (added) logEvent(null, 'info', `Opt-out via STOP reply: ${phone}`);
+  // the inbox shows it in the thread, already dealt with
+  if (wasMessaged(phone)) db.prepare("INSERT INTO replies (phone, name, text, label, reason, status, opted_out, handled) VALUES (?, ?, ?, 'opt_out', 'STOP word', 'none', ?, 1)")
+    .run(phone, name, text.slice(0, 2000), added ? 1 : 0);
+}
+
+/** True if a campaign message reached this phone. Private chats on the same number stay out of Sadaa. */
+const wasMessaged = (phone) => !!db.prepare("SELECT 1 FROM recipients WHERE phone = ? AND status = 'sent' LIMIT 1").get(phone);
+
+/** Owner-facing text for a failed AI call; the raw error goes to the server log. */
+function aiFailure(e) {
+  if (e instanceof AiNeedsHuman) return e.message;
+  console.error('AI call failed:', e.message);
+  return `AI unavailable (${e.status ? `error ${e.status}` : 'no connection'}). Try again later`;
+}
+
+/** Ask AI what a reply means. Clear opt-outs, complaints and wrong numbers are opted out (undoable); unclear ones wait for a person. */
+async function sortReply(id) {
+  const r = db.prepare("SELECT * FROM replies WHERE id = ? AND status = 'pending'").get(id);
+  if (!r) return;
+  try {
+    const out = await classifyReply(r.text);
+    const stop = STOP_LABELS.has(out.label);
+    const auto = stop && out.confidence === 'high';
+    tx(() => {
+      const added = auto ? addOptout(r.phone, `AI: ${out.label.replace('_', ' ')}`) : 0;
+      db.prepare('UPDATE replies SET label = ?, confidence = ?, reason = ?, status = ?, opted_out = ? WHERE id = ?')
+        .run(out.label, out.confidence, out.reason, stop && !auto ? 'review' : 'done', added, id);
+    });
+    logEvent(null, 'info', `AI sorted a reply from ${r.phone} as ${out.label} (${out.confidence})${auto ? ', added to opt-outs' : ''}`);
+  } catch (e) {
+    const reason = aiFailure(e);
+    db.prepare("UPDATE replies SET status = 'review', reason = ? WHERE id = ?").run(reason.slice(0, 300), id);
+    logEvent(null, 'warn', `Reply from ${r.phone} needs a person: ${reason}`);
+  }
 }
 
 // ---------- auth ----------
@@ -199,7 +318,7 @@ app.use(cookieParser(config.sessionSecret));
 const failures = new Map(); // ip -> { count, first }
 const LOCK_MS = 10 * 60 * 1000;
 
-app.post('/api/login', (req, res) => {
+app.post('/api/login', smallJson, (req, res) => {
   if (!config.adminPassword) throw fail(503, 'Login disabled: ADMIN_PASSWORD is not set');
   const now = Date.now();
   if (failures.size > 10000) for (const [ip, f] of failures) if (now - f.first > LOCK_MS) failures.delete(ip);
@@ -221,26 +340,118 @@ app.use('/api', (req, res, next) => {
   if (!m || Date.now() - Number(m[1]) > 30 * DAY_MS) return res.status(401).json({ error: 'Not logged in' });
   next();
 });
+app.use('/api', bigJson);
 
 app.post('/api/logout', (req, res) => {
   res.clearCookie('wa_auth', { httpOnly: true, sameSite: 'lax', secure: req.secure });
   res.json({ ok: true });
 });
 
-app.get('/api/me', (req, res) => res.json({ ok: true, tz: config.tz, defaultCountryCode: config.defaultCountryCode, warnings: configWarnings() }));
+app.get('/api/me', (req, res) => res.json({ ok: true, ai: aiEnabled(), tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
+
+// ---------- today ----------
+
+/** The home screen: counts since local midnight, sends per hour today, and the campaigns that are live. */
+app.get('/api/today', (req, res) => {
+  const now = Date.now();
+  // shortcut: midnight = now minus the local minutes of the day; off by an hour on a DST-change day
+  const start = Math.floor(now / 60000) * 60000 - localNow().minutes * 60000;
+  const S = new Date(start).toISOString();
+  const n = (sql, ...a) => db.prepare(sql).get(...a).n;
+  const hours = Array(24).fill(0);
+  for (const r of db.prepare(`SELECT CAST((julianday(sent_at) - julianday(?1)) * 24 AS INTEGER) AS h, COUNT(*) AS n
+    FROM recipients WHERE status = 'sent' AND sent_at >= ?1 GROUP BY h`).all(S)) if (r.h >= 0 && r.h < 24) hours[r.h] = r.n;
+  const replied = db.prepare(`SELECT COUNT(DISTINCT x.phone) AS n FROM recipients x WHERE x.campaign_id = ? AND x.status = 'sent'
+    AND EXISTS (SELECT 1 FROM replies r WHERE r.phone = x.phone AND r.direction = 'in' AND r.created_at >= x.sent_at)`);
+  res.json({
+    sent: hours.reduce((a, b) => a + b, 0),
+    // yesterday up to this time of day, so the comparison is fair mid-day
+    sentYesterday: n("SELECT COUNT(*) AS n FROM recipients WHERE status = 'sent' AND sent_at >= ? AND sent_at < ?", new Date(start - DAY_MS).toISOString(), new Date(now - DAY_MS).toISOString()),
+    replied: n("SELECT COUNT(DISTINCT phone) AS n FROM replies WHERE direction = 'in' AND created_at >= ?", S),
+    needs: n(NEEDS_REPLY),
+    optedOut: n('SELECT COUNT(*) AS n FROM optouts WHERE created_at >= ?', S),
+    notOnWhatsApp: n('SELECT COUNT(*) AS n FROM contacts WHERE on_whatsapp = 0 AND checked_at >= ?', S),
+    hours,
+    campaigns: db.prepare("SELECT * FROM campaigns WHERE status = 'running' ORDER BY id DESC").all()
+      .map((c) => ({ ...present(c), replied: replied.get(c.id).n, quiet: inQuietHours(c.quiet_start, c.quiet_end) })),
+  });
+});
 
 // ---------- sessions ----------
 
 app.get('/api/sessions', h(async (req, res) => {
   const list = await getSessions(req.query.refresh === '1');
   const rt = getRuntime();
+  const since = (days) => new Date(Date.now() - days * DAY_MS).toISOString();
+  // per number, last 7 days: of the people it messaged, how many replied or opted out afterwards
+  const week = new Map(db.prepare(`SELECT x.session_id AS sid, COUNT(*) AS sent,
+      SUM(EXISTS (SELECT 1 FROM replies r WHERE r.phone = x.phone AND r.direction = 'in' AND r.created_at >= x.sent_at)) AS replied,
+      SUM(EXISTS (SELECT 1 FROM optouts o WHERE o.phone = x.phone AND o.created_at >= x.sent_at)) AS opted_out
+    FROM recipients x WHERE x.status = 'sent' AND x.sent_at >= ? GROUP BY x.session_id`).all(since(7)).map((r) => [r.sid, r]));
+  const first = new Map(db.prepare("SELECT session_id AS sid, MIN(sent_at) AS at FROM recipients WHERE status = 'sent' GROUP BY session_id").all().map((r) => [r.sid, r.at]));
   res.json({
     sessions: list.map((s) => ({
       id: s.id, name: s.name ?? s.id, status: s.status, phone: s.phone ?? null, pushName: s.pushName ?? null,
       restriction: s.restriction ?? null, lastError: s.lastError ?? null, sentToday: todayCount(s.id),
       runtime: rt[s.id] ?? { nextAt: null, fails: 0, benchedUntil: null, busy: false },
+      week: week.get(s.id) ?? { sent: 0, replied: 0, opted_out: 0 }, firstSentAt: first.get(s.id) ?? null,
     })),
+    // last 24 hours across all numbers, for the stats above the cards
+    day: db.prepare(`SELECT (SELECT COUNT(*) FROM recipients WHERE status = 'sent' AND sent_at >= ?1) AS sent,
+      (SELECT COUNT(DISTINCT phone) FROM replies WHERE direction = 'in' AND created_at >= ?1) AS replied,
+      (SELECT COUNT(*) FROM optouts WHERE created_at >= ?1) AS opted_out`).get(since(1)),
   });
+}));
+
+/** Add a number: OpenWA session names are 3-50 letters, digits or hyphens, and can't be renamed later. */
+app.post('/api/sessions', h(async (req, res) => {
+  const name = str(req.body?.name, 'name', 50, { required: true }).trim();
+  if (!/^[A-Za-z0-9-]{3,50}$/.test(name)) throw fail(400, 'Use 3 to 50 letters, numbers or hyphens for the name, like sales-4');
+  if ((await getSessions(true)).some((s) => s.name === name)) throw fail(409, `You already have a number called ${name}`);
+  const s = await openwa.createSession(name);
+  // start right away so OpenWA makes a QR code; if this fails the number shows "Start" on the Numbers page
+  let started = true;
+  try { await openwa.startSession(s.id); } catch (e) { started = false; console.warn(`Start ${s.id}: ${e.message}`); }
+  await getSessions(true);
+  res.json({ session: { id: s.id, name: s.name ?? name }, started });
+}));
+
+app.post('/api/sessions/:sid/start', h(async (req, res) => {
+  await openwa.startSession(str(req.params.sid, 'session id', 200));
+  await getSessions(true);
+  res.json({ ok: true });
+}));
+
+/** Link by typing a code on the phone instead of scanning. OpenWA only gives one while the QR is showing. */
+app.post('/api/sessions/:sid/pairing-code', h(async (req, res) => {
+  const sid = str(req.params.sid, 'session id', 200);
+  const phone = normalizePhone(str(req.body?.phone, 'phone', 40, { required: true }));
+  if (!phone) throw fail(400, 'That phone number doesn\'t look right. Include the country code if it isn\'t local');
+  try {
+    const r = await openwa.pairingCode(sid, phone);
+    res.json({ code: r?.pairingCode, phone });
+  } catch (e) {
+    if (e.status === 409) throw fail(409, 'OpenWA isn\'t ready for a code yet, or this phone is already linked to another number here. Wait a few seconds and try again');
+    throw e;
+  }
+}));
+
+/** QR code for a number waiting to be linked. */
+app.get('/api/sessions/:sid/qr', h(async (req, res) => {
+  const sid = str(req.params.sid, 'session id', 200);
+  let r;
+  try { r = await openwa.getQr(sid); } catch (e) {
+    if (e.status === 400) throw fail(409, 'The QR code isn\'t ready yet. OpenWA is still starting this number');
+    throw e;
+  }
+  // OpenWA docs: { qrCode: 'data:image/png;base64,…' }; raw QR text is still drawn here in case an engine sends that
+  const v = [r?.qr, r?.qrCode, r?.data, typeof r === 'string' ? r : null].find((x) => typeof x === 'string' && x);
+  if (!v) throw fail(404, 'No QR code right now. The number may already be linked, or OpenWA is still starting it');
+  if (v.startsWith('data:image/')) return res.json({ img: v });
+  const qr = qrcode(0, 'L');
+  qr.addData(v);
+  qr.make();
+  res.json({ svg: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }) });
 }));
 
 app.post('/api/sessions/:sid/reset', (req, res) => {
@@ -287,6 +498,7 @@ app.get('/api/campaigns/:id', (req, res) => {
 });
 
 const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_VERSIONS = 5; // message versions and attachments, each
 
 app.put('/api/campaigns/:id', (req, res) => {
   const c = req.campaign;
@@ -295,6 +507,10 @@ app.put('/api/campaigns/:id', (req, res) => {
   const v = { ...c };
   if ('name' in b) v.name = str(b.name, 'name', 200).trim() || 'Untitled';
   if ('message' in b) v.message = str(b.message, 'message', 20000);
+  if ('alt_messages' in b) {
+    if (!Array.isArray(b.alt_messages) || b.alt_messages.length > MAX_VERSIONS - 1) throw fail(400, `Up to ${MAX_VERSIONS} versions of the message`);
+    v.alt_messages = JSON.stringify(b.alt_messages.map((m) => str(m, 'message version', 20000)).filter((m) => m.trim()));
+  }
   if ('session_ids' in b) {
     if (!Array.isArray(b.session_ids) || b.session_ids.length > 100) throw fail(400, 'session_ids must be an array');
     v.session_ids = JSON.stringify([...new Set(b.session_ids.map((s) => str(s, 'session id', 200, { required: true })))]);
@@ -322,21 +538,57 @@ app.put('/api/campaigns/:id', (req, res) => {
       v.scheduled_at = d.toISOString();
     }
   }
-  db.prepare(`UPDATE campaigns SET name = ?, message = ?, session_ids = ?, min_delay = ?, max_delay = ?, daily_cap = ?,
+  db.prepare(`UPDATE campaigns SET name = ?, message = ?, alt_messages = ?, session_ids = ?, min_delay = ?, max_delay = ?, daily_cap = ?,
     batch_size = ?, batch_pause = ?, quiet_start = ?, quiet_end = ?, check_numbers = ?, scheduled_at = ? WHERE id = ?`)
-    .run(v.name, v.message, v.session_ids, v.min_delay, v.max_delay, v.daily_cap, v.batch_size, v.batch_pause,
+    .run(v.name, v.message, v.alt_messages, v.session_ids, v.min_delay, v.max_delay, v.daily_cap, v.batch_size, v.batch_pause,
       v.quiet_start, v.quiet_end, v.check_numbers, v.scheduled_at, c.id);
   res.json({ campaign: fresh(c.id) });
 });
+
+// Check every pending number for WhatsApp before starting; the worker paces it like sending
+app.post('/api/campaigns/:id/check', (req, res) => {
+  const c = req.campaign;
+  const on = req.body?.on !== false;
+  if (on) {
+    if (c.status === 'running') throw fail(409, 'Running campaigns already check each number before sending');
+    if (['completed', 'cancelled'].includes(c.status)) throw fail(409, `Campaign is ${c.status}`);
+    if (!parseJson(c.session_ids, []).length) throw fail(400, 'Pick at least one number to check from on the Sending tab');
+  }
+  db.prepare('UPDATE campaigns SET checking = ? WHERE id = ?').run(on ? 1 : 0, c.id);
+  logEvent(c.id, 'info', on ? 'Checking numbers for WhatsApp' : 'Number check stopped');
+  res.json({ campaign: fresh(c.id) });
+});
+
+/** Rule checks, then (if AI is on) a recipient's-eye review. Never edits the message. */
+app.post('/api/campaigns/:id/review', h(async (req, res) => {
+  const c = req.campaign;
+  const versions = messageList(c);
+  const checks = messageChecks(versions, { columns: columnsOf(c.id), hasMedia: Boolean(c.media_path) });
+  let ai = null, aiError = '';
+  if (aiEnabled() && versions.some((v) => v.trim())) {
+    const consent = db.prepare(`SELECT k.consent, COUNT(*) AS n FROM recipients r JOIN contacts k ON k.phone = r.phone
+      WHERE r.campaign_id = ? AND k.consent != '' GROUP BY k.consent ORDER BY n DESC LIMIT 3`).all(c.id)
+      .map((x) => `${x.consent} (${x.n} people)`).join(', ');
+    try { ai = await reviewMessage(versions, { consent, attachments: mediaList(c).map((m) => m.type) }); }
+    catch (e) { aiError = aiFailure(e); }
+  }
+  // a failed AI call doesn't count as reviewed, so Start keeps warning
+  const hash = aiError ? null : versionsHash(c);
+  db.prepare('UPDATE campaigns SET review = ?, review_hash = ? WHERE id = ?').run(JSON.stringify({ at: nowIso(), checks, ai, aiError }), hash, c.id);
+  logEvent(c.id, aiError ? 'warn' : 'info', `Message reviewed: ${checks.length} rule note(s)${ai ? `. AI: ${ai.summary}` : aiError ? `. ${aiError}` : ''}`);
+  res.json({ campaign: fresh(c.id) });
+}));
 
 app.post('/api/campaigns/:id/start', (req, res) => {
   const c = req.campaign;
   if (c.status === 'running') throw fail(409, 'Campaign is already running');
   if (!c.message.trim() && !c.media_path) throw fail(400, 'Add a message or an attachment first');
+  if (!c.media_path && messageList(c).some((m) => !m.trim())) throw fail(400, 'One version of the message is empty');
   if (!parseJson(c.session_ids, []).length) throw fail(400, 'Select at least one session');
   const pending = db.prepare("SELECT COUNT(*) AS n FROM recipients WHERE campaign_id = ? AND status = 'pending'").get(c.id).n;
   if (!pending) throw fail(400, 'No pending recipients');
-  db.prepare("UPDATE campaigns SET status = 'running', started_at = COALESCE(started_at, ?), paused_until = NULL, finished_at = NULL WHERE id = ?")
+  // sending checks each number itself, so a pre-start check still running is no longer needed
+  db.prepare("UPDATE campaigns SET status = 'running', checking = 0, started_at = COALESCE(started_at, ?), paused_until = NULL, finished_at = NULL WHERE id = ?")
     .run(nowIso(), c.id);
   logEvent(c.id, 'info', `Campaign started (${pending} pending)`);
   res.json({ campaign: fresh(c.id) });
@@ -373,17 +625,20 @@ app.post('/api/campaigns/:id/retry-failed', (req, res) => {
 
 app.post('/api/campaigns/:id/duplicate', (req, res) => {
   const c = req.campaign;
-  const src = c.media_path && fs.existsSync(c.media_path) ? c.media_path : null;
+  const media = mediaList(c).filter((m) => fs.existsSync(m.path));
   const id = tx(() => {
-    const newId = Number(db.prepare(`INSERT INTO campaigns (name, message, session_ids, min_delay, max_delay, daily_cap, batch_size,
-      batch_pause, quiet_start, quiet_end, check_numbers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(`${c.name} (copy)`.slice(0, 200), c.message, c.session_ids, c.min_delay, c.max_delay, c.daily_cap, c.batch_size,
+    const newId = Number(db.prepare(`INSERT INTO campaigns (name, message, alt_messages, session_ids, min_delay, max_delay, daily_cap, batch_size,
+      batch_pause, quiet_start, quiet_end, check_numbers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(`${c.name} (copy)`.slice(0, 200), c.message, c.alt_messages, c.session_ids, c.min_delay, c.max_delay, c.daily_cap, c.batch_size,
         c.batch_pause, c.quiet_start, c.quiet_end, c.check_numbers).lastInsertRowid);
-    if (src) {
-      const dest = mediaPath(newId, src);
-      fs.copyFileSync(src, dest);
-      db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ? WHERE id = ?')
-        .run(dest, c.media_mime, c.media_name, c.media_type, newId);
+    const [main, ...alts] = media.map((m) => {
+      const dest = mediaPath(newId, m.path);
+      fs.copyFileSync(m.path, dest);
+      return { ...m, path: dest };
+    });
+    if (main) {
+      db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ?, alt_media = ? WHERE id = ?')
+        .run(main.path, main.mime, main.name, main.type, JSON.stringify(alts), newId);
     }
     return newId;
   });
@@ -398,35 +653,78 @@ app.delete('/api/campaigns/:id', (req, res) => {
     db.prepare('DELETE FROM events WHERE campaign_id = ?').run(c.id);
     db.prepare('DELETE FROM campaigns WHERE id = ?').run(c.id);
   });
-  removeFile(c.media_path);
+  for (const m of mediaList(c)) removeFile(m.path);
   res.json({ ok: true });
 });
 
 // ---------- recipients ----------
 
+// ?preview=1 reads the list and reports what would happen without saving anything, so the country can be fixed first
 app.post('/api/campaigns/:id/recipients', upload.single('file'), h(async (req, res) => {
   const c = req.campaign;
-  const ccRaw = String(req.body?.countryCode ?? '').replace(/\D/g, '');
-  if (ccRaw.length > 4) throw fail(400, 'Invalid country code');
-  const cc = ccRaw || config.defaultCountryCode;
+  const dry = req.query.preview === '1';
+  // optional override for numbers with no country code; otherwise guessed from the list itself
+  const forced = String(req.body?.country ?? '').trim().toUpperCase();
+  if (forced && !isSupportedCountry(forced)) throw fail(400, 'Unknown country');
   let parsed;
-  if (req.file) parsed = await parseUpload(req.file, cc);
+  if (req.file) parsed = await parseUpload(req.file);
   else if (typeof req.body?.text === 'string' && req.body.text.trim()) parsed = parsePasted(req.body.text);
   else throw fail(400, 'Upload a file or paste numbers');
 
-  const result = { added: 0, duplicates: 0, invalid: 0, optedOut: 0, columns: parsed.columns };
+  const country = forced || likelyCountry(parsed.entries.map((e) => e.raw));
+  const result = { preview: dry, rows: parsed.entries.length, added: 0, duplicates: 0, invalid: 0, optedOut: 0, columns: parsed.columns, countries: [],
+    assumed: { country, callingCode: getCountryCallingCode(country), count: 0, example: '' },
+    file: req.file?.originalname || null, phoneColumn: parsed.phoneColumn ?? null, columnLetters: parsed.columnLetters ?? null,
+    invalidRows: [], samples: [] };
+  const exists = db.prepare('SELECT 1 FROM recipients WHERE campaign_id = ? AND phone = ?');
+  const seen = new Set();
+  const byCountry = new Map();
   const isOptedOut = db.prepare('SELECT 1 FROM optouts WHERE phone = ?');
-  const insert = db.prepare('INSERT OR IGNORE INTO recipients (campaign_id, phone, vars, status) VALUES (?, ?, ?, ?)');
+  const source = String(req.file?.originalname || 'pasted').slice(0, 200);
+  // keep everyone in the contact book; newer columns win, an existing name is only replaced by a non-empty one
+  const saveContact = db.prepare(`INSERT INTO contacts (phone, name, vars, source) VALUES (?, ?, ?, ?)
+    ON CONFLICT(phone) DO UPDATE SET vars = json_patch(contacts.vars, excluded.vars),
+    name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE contacts.name END,
+    source = CASE WHEN contacts.source = '' THEN excluded.source ELSE contacts.source END,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`);
+  const insert = db.prepare('INSERT OR IGNORE INTO recipients (campaign_id, phone, vars, status, error) VALUES (?, ?, ?, ?, ?)');
+  // a recent check already said this number has no WhatsApp: skip it now instead of at send time
+  const knownNo = db.prepare('SELECT 1 FROM contacts WHERE phone = ? AND on_whatsapp = 0 AND checked_at >= ?');
+  const since = freshSince();
   tx(() => {
     for (const e of parsed.entries) {
-      const phone = normalizePhone(e.raw, cc);
-      if (!phone) { result.invalid++; continue; }
+      const p = parsePhone(e.raw, country);
+      if (!p) {
+        result.invalid++;
+        if (result.invalidRows.length < 500) result.invalidRows.push({ row: e.row, raw: String(e.raw ?? '').slice(0, 60), why: whyInvalid(e.raw, country) });
+        continue;
+      }
+      const { phone } = p;
+      if (result.samples.length < 3) result.samples.push({ raw: String(e.raw).slice(0, 40), phone, callingCode: p.country ? getCountryCallingCode(p.country) : '', assumed: p.assumed, vars: e.vars });
+      if (p.assumed && !result.assumed.example) result.assumed.example = String(e.raw).trim().slice(0, 30);
       const opted = !!isOptedOut.get(phone);
-      if (!insert.run(c.id, phone, JSON.stringify(e.vars), opted ? 'opted_out' : 'pending').changes) result.duplicates++;
+      const noWa = !opted && !!knownNo.get(phone, since);
+      const status = opted ? 'opted_out' : noWa ? 'invalid' : 'pending';
+      const dup = dry ? seen.has(phone) || !!exists.get(c.id, phone) : false;
+      seen.add(phone);
+      if (!dry) {
+        const nameKey = Object.keys(e.vars).find((k) => NAME_KEYS.test(k.trim()));
+        saveContact.run(phone, String(nameKey ? e.vars[nameKey] : '').trim().slice(0, 200), JSON.stringify(e.vars), source);
+      }
+      if (dup || (!dry && !insert.run(c.id, phone, JSON.stringify(e.vars), status, noWa ? 'Not on WhatsApp' : null).changes)) result.duplicates++;
       else if (opted) result.optedOut++;
-      else result.added++;
+      else if (noWa) result.notOnWhatsapp = (result.notOnWhatsapp || 0) + 1;
+      else {
+        result.added++;
+        if (p.assumed) result.assumed.count++;
+        const c = p.country || '??';
+        byCountry.set(c, (byCountry.get(c) || 0) + 1);
+      }
     }
   });
+  result.countries = [...byCountry].sort((a, b) => b[1] - a[1])
+    .map(([c, count]) => ({ country: c, callingCode: c === '??' ? '' : getCountryCallingCode(c), count }));
+  if (dry) return res.json(result);
   logEvent(c.id, 'info', `Imported ${result.added} recipients (${result.duplicates} duplicates, ${result.invalid} invalid, ${result.optedOut} opted out)`);
   res.json(result);
 }));
@@ -461,40 +759,63 @@ app.post('/api/campaigns/:id/media', upload.single('file'), h(async (req, res) =
   if (!req.file) throw fail(400, 'No file uploaded');
   const mime = req.file.mimetype || 'application/octet-stream';
   const asDocument = req.body?.asDocument === '1' || req.body?.asDocument === 'true';
+  const add = req.body?.add === '1' && !!c.media_path;
+  if (add && mediaList(c).length >= MAX_VERSIONS) throw fail(400, `Up to ${MAX_VERSIONS} attachments`);
   const dest = mediaPath(c.id, req.file.originalname);
   await fs.promises.writeFile(dest, req.file.buffer);
-  db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ? WHERE id = ?')
-    .run(dest, mime, (req.file.originalname || path.basename(dest)).slice(0, 200), asDocument ? 'document' : mediaTypeFromMime(mime), c.id);
-  if (c.media_path && c.media_path !== dest) removeFile(c.media_path);
+  const m = { path: dest, mime, name: (req.file.originalname || path.basename(dest)).slice(0, 200), type: asDocument ? 'document' : mediaTypeFromMime(mime) };
+  if (add) {
+    db.prepare('UPDATE campaigns SET alt_media = ? WHERE id = ?').run(JSON.stringify([...parseJson(c.alt_media, []), m]), c.id);
+  } else {
+    db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ? WHERE id = ?').run(m.path, m.mime, m.name, m.type, c.id);
+    if (c.media_path && c.media_path !== dest) removeFile(c.media_path);
+  }
   res.json({ campaign: fresh(c.id) });
 }));
 
 app.delete('/api/campaigns/:id/media', (req, res) => {
   const c = req.campaign;
   requireEditable(c);
-  db.prepare('UPDATE campaigns SET media_path = NULL, media_mime = NULL, media_name = NULL, media_type = NULL WHERE id = ?').run(c.id);
-  removeFile(c.media_path);
+  const list = mediaList(c);
+  const i = req.query.i ? int(req.query.i, 'i', 0, list.length - 1) : 0;
+  if (!list[i]) throw fail(404, 'No attachment');
+  const rest = list.filter((_, k) => k !== i);
+  // the next attachment moves up when the main one is removed
+  const [main, ...alts] = rest;
+  db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ?, alt_media = ? WHERE id = ?')
+    .run(main?.path ?? null, main?.mime ?? null, main?.name ?? null, main?.type ?? null, JSON.stringify(alts), c.id);
+  removeFile(list[i].path);
   res.json({ campaign: fresh(c.id) });
 });
 
 app.get('/api/campaigns/:id/media', (req, res, next) => {
   const c = req.campaign;
-  if (!c.media_path) throw fail(404, 'No attachment');
-  res.type(c.media_mime || 'application/octet-stream');
-  res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(c.media_name || 'file')}`);
-  res.sendFile(path.resolve(c.media_path), (err) => { if (err && !res.headersSent) next(fail(404, 'Attachment file missing')); });
+  const m = mediaList(c)[Number.parseInt(req.query.i, 10) || 0];
+  if (!m) throw fail(404, 'No attachment');
+  res.type(m.mime || 'application/octet-stream');
+  res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(m.name || 'file')}`);
+  res.sendFile(path.resolve(m.path), (err) => { if (err && !res.headersSent) next(fail(404, 'Attachment file missing')); });
 });
 
 // ---------- preview & test ----------
 
 app.post('/api/preview', (req, res) => {
   const message = str(req.body?.message, 'message', 20000);
+  const alts = Array.isArray(req.body?.alts) ? req.body.alts.slice(0, MAX_VERSIONS - 1).map((m) => str(m, 'message version', 20000)).filter((m) => m.trim()) : [];
+  const versions = [message, ...alts];
+  const nMedia = Math.max(0, Math.min(MAX_VERSIONS, Number.parseInt(req.body?.media, 10) || 0));
   let rows = [];
   if (req.body?.campaignId !== undefined && req.body.campaignId !== null && req.body.campaignId !== '') {
     const id = int(req.body.campaignId, 'campaignId', 1, Number.MAX_SAFE_INTEGER);
     rows = db.prepare('SELECT vars FROM recipients WHERE campaign_id = ? ORDER BY RANDOM() LIMIT 3').all(id).map((r) => parseJson(r.vars, {}));
   }
-  res.json({ previews: [0, 1, 2].map((i) => renderMessage(message, rows.length ? rows[i % rows.length] : {})) });
+  // enough samples to show every version and every attachment at least once
+  const n = Math.max(3, versions.length, nMedia);
+  res.json({
+    previews: Array.from({ length: n }, (_, i) => renderMessage(versions[i % versions.length], rows.length ? rows[i % rows.length] : {})),
+    versions: Array.from({ length: n }, (_, i) => i % versions.length),
+    media: Array.from({ length: n }, (_, i) => (nMedia ? i % nMedia : -1)),
+  });
 });
 
 app.post('/api/campaigns/:id/test', h(async (req, res) => {
@@ -502,28 +823,198 @@ app.post('/api/campaigns/:id/test', h(async (req, res) => {
   const phone = normalizePhone(str(req.body?.phone, 'phone', 40, { required: true }));
   if (!phone) throw fail(400, 'Invalid phone number');
   if (!c.message.trim() && !c.media_path) throw fail(400, 'Add a message or an attachment first');
-  const selected = parseJson(c.session_ids, []);
-  const sessions = await getSessions();
-  const sid = selected.find((id) => sessions.some((s) => s.id === id && s.status === 'ready'));
-  if (!sid) throw fail(409, 'No selected session is ready');
-  let chatId = `${phone}@c.us`;
+  if (db.prepare('SELECT 1 FROM optouts WHERE phone = ?').get(phone)) throw fail(409, 'This number has opted out, so Sadaa won\'t message it');
+  // same rules as campaign sending: pacing, daily limit, benched and restricted numbers
+  const { sid, error } = await reserveSession(parseJson(c.session_ids, []), c.daily_cap);
+  if (!sid) throw fail(409, error);
+  let sent = false;
   try {
-    const r = await openwa.checkNumber(sid, phone);
-    if (typeof r?.whatsappId === 'string' && r.whatsappId.endsWith('@c.us')) chatId = r.whatsappId;
-  } catch { /* test send goes out anyway */ }
-  const text = renderMessage(c.message, {});
-  const media = await loadMedia(c);
-  const r = media
-    ? await openwa.sendMedia(sid, media.type, { chatId, base64: media.base64, mimetype: media.mimetype, filename: media.filename, caption: text })
-    : await openwa.sendText(sid, chatId, text);
-  logEvent(c.id, 'info', `Test message sent to ${phone} via ${sid}`);
-  res.json({ ok: true, messageId: r?.messageId ?? r?.id ?? null, text });
+    let chatId = `${phone}@c.us`;
+    try {
+      const r = await openwa.checkNumber(sid, phone);
+      if (r && !r.exists) throw fail(400, 'This number is not on WhatsApp');
+      if (typeof r?.whatsappId === 'string' && r.whatsappId.endsWith('@c.us')) chatId = r.whatsappId;
+    } catch (e) { if (e.status === 400) throw e; /* a failed lookup doesn't block the test */ }
+    const v = pickVariant(c, crypto.randomInt(1e9));
+    const text = renderMessage(v.message, {});
+    const media = await loadMedia(c, v.mediaIndex);
+    const key = `wac-test-${crypto.randomUUID()}`;
+    const r = media
+      ? await openwa.sendMedia(sid, media.type, { chatId, base64: media.base64, mimetype: media.mimetype, filename: media.filename, caption: text }, key)
+      : await openwa.sendText(sid, chatId, text, key);
+    sent = true;
+    tx(() => countSend(sid));
+    logEvent(c.id, 'info', `Test message sent to ${phone} via ${sid}`);
+    res.json({ ok: true, messageId: r?.messageId ?? r?.id ?? null, text });
+  } finally {
+    releaseSession(sid, sent ? Math.max(5, c.min_delay) * 1000 : 5000);
+  }
 }));
 
 // ---------- opt-outs ----------
 
 app.get('/api/optouts', (req, res) => {
-  res.json({ optouts: db.prepare('SELECT phone, reason, created_at FROM optouts ORDER BY created_at DESC').all() });
+  res.json({
+    optouts: db.prepare(`SELECT o.phone, o.reason, o.created_at, k.name FROM optouts o
+      LEFT JOIN contacts k ON k.phone = o.phone ORDER BY o.created_at DESC`).all(),
+    unmapped: db.prepare('SELECT id, sender, intent, text, name, created_at FROM unmapped_replies ORDER BY id DESC LIMIT 200').all(),
+    replies: db.prepare("SELECT id, phone, name, text, label, confidence, reason, status, opted_out, created_at FROM replies WHERE status IN ('pending', 'done', 'review') ORDER BY id DESC LIMIT 200").all(),
+  });
+});
+
+/** A person's decision on an AI-sorted reply: optout · undo (remove the opt-out AI added) · dismiss · retry. */
+app.post('/api/replies/:rid', h(async (req, res) => {
+  const r = db.prepare('SELECT * FROM replies WHERE id = ?').get(int(req.params.rid, 'id', 1));
+  if (!r) throw fail(404, 'Reply not found');
+  const action = String(req.body?.action ?? '');
+  if (action === 'optout') {
+    const added = tx(() => addOptout(r.phone, 'Reply, checked by you'));
+    db.prepare("UPDATE replies SET status = 'done', opted_out = ? WHERE id = ?").run(added || r.opted_out, r.id);
+    logEvent(null, 'info', `Opt-out from a reply, checked by you: ${r.phone}`);
+  } else if (action === 'undo') {
+    if (!r.opted_out) throw fail(409, 'This reply did not add an opt-out');
+    db.prepare('DELETE FROM optouts WHERE phone = ?').run(r.phone);
+    db.prepare("UPDATE replies SET status = 'dismissed', opted_out = 0 WHERE id = ?").run(r.id);
+    logEvent(null, 'info', `AI opt-out undone: ${r.phone}`);
+  } else if (action === 'dismiss') {
+    db.prepare("UPDATE replies SET status = 'dismissed' WHERE id = ?").run(r.id);
+  } else if (action === 'retry') {
+    if (!aiEnabled()) throw fail(409, 'AI is off. Set ANTHROPIC_API_KEY to use it');
+    db.prepare("UPDATE replies SET status = 'pending', reason = '' WHERE id = ?").run(r.id);
+    await sortReply(r.id);
+  } else throw fail(400, 'Unknown action');
+  res.json({ reply: db.prepare('SELECT * FROM replies WHERE id = ?').get(r.id) });
+}));
+
+// ---------- inbox (P8) ----------
+
+const NEEDS_REPLY = `SELECT COUNT(DISTINCT r.phone) n FROM replies r WHERE r.direction = 'in' AND r.handled = 0
+  AND NOT EXISTS (SELECT 1 FROM optouts o WHERE o.phone = r.phone)`;
+
+app.get('/api/inbox/count', (req, res) => res.json({ needs: db.prepare(NEEDS_REPLY).get().n }));
+
+/** One row per person who replied, newest first. The page filters and searches these itself. */
+app.get('/api/inbox', (req, res) => {
+  // shortcut: newest 500 conversations only; add paging when a shop has more
+  const rows = db.prepare(`
+    SELECT r.phone, r.text, r.direction, r.created_at,
+      (SELECT label FROM replies i WHERE i.phone = r.phone AND i.direction = 'in' ORDER BY i.id DESC LIMIT 1) AS label,
+      (SELECT COUNT(*) FROM replies i WHERE i.phone = r.phone AND i.direction = 'in' AND i.handled = 0) AS unhandled,
+      COALESCE(NULLIF(k.name, ''), (SELECT name FROM replies i WHERE i.phone = r.phone AND i.name != '' ORDER BY i.id DESC LIMIT 1), '') AS name,
+      o.phone IS NOT NULL AS opted_out,
+      (SELECT c.name FROM recipients x JOIN campaigns c ON c.id = x.campaign_id WHERE x.phone = r.phone AND x.status = 'sent' ORDER BY x.sent_at DESC LIMIT 1) AS campaign
+    FROM replies r JOIN (SELECT phone, MAX(id) id FROM replies GROUP BY phone) last ON last.id = r.id
+    LEFT JOIN contacts k ON k.phone = r.phone LEFT JOIN optouts o ON o.phone = r.phone
+    ORDER BY r.id DESC LIMIT 500`).all();
+  res.json({ conversations: rows.map((c) => ({ ...c, opted_out: !!c.opted_out, needs: c.unhandled > 0 && !c.opted_out })) });
+});
+
+function conversation(phone) {
+  const sent = db.prepare(`SELECT x.id, x.text, x.sent_at AS at, x.session_id, x.vars, c.name AS campaign, c.message, c.media_path
+    FROM recipients x JOIN campaigns c ON c.id = x.campaign_id WHERE x.phone = ? AND x.status = 'sent' ORDER BY x.sent_at`).all(phone);
+  const replies = db.prepare('SELECT id, direction, name, text, label, confidence, reason, opted_out, session_id, created_at AS at FROM replies WHERE phone = ? ORDER BY id').all(phone);
+  if (!sent.length && !replies.length) throw fail(404, 'No conversation with this number');
+  const contact = db.prepare('SELECT name, source, consent, vars, wa_id FROM contacts WHERE phone = ?').get(phone);
+  const optout = db.prepare('SELECT reason, created_at FROM optouts WHERE phone = ?').get(phone);
+  const last = sent.at(-1);
+  const messages = [
+    // sends from before the text was stored show the campaign's message as written, with {{fields}} filled in
+    ...sent.map((x) => ({ kind: 'campaign', at: x.at, campaign: x.campaign, session_id: x.session_id, media: !!x.media_path,
+      text: x.text ?? fillVars(x.message, parseJson(x.vars, {})), exact: x.text !== null })),
+    ...replies.map((r) => ({ kind: r.direction, ...r })),
+  ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return {
+    phone,
+    name: contact?.name || replies.findLast((r) => r.name)?.name || '',
+    vars: { ...parseJson(last?.vars, {}), ...parseJson(contact?.vars, {}) },
+    consent: contact?.consent || contact?.source || '',
+    optout: optout ?? null,
+    session_id: last?.session_id ?? null,
+    chat_id: typeof contact?.wa_id === 'string' && contact.wa_id.endsWith('@c.us') ? contact.wa_id : `${phone}@c.us`,
+    messages,
+  };
+}
+
+app.get('/api/inbox/:phone', (req, res) => {
+  const { chat_id, ...c } = conversation(inboxPhone(req));
+  res.json({ conversation: c });
+});
+
+/** A reply typed by a person, sent from the number that sent them the campaign. */
+app.post('/api/inbox/:phone/send', h(async (req, res) => {
+  const c = conversation(inboxPhone(req));
+  const text = str(req.body?.text, 'text', 4000, { required: true }).trim();
+  if (!text) throw fail(400, 'Write a reply first');
+  if (c.optout) throw fail(409, 'This number opted out, so Sadaa won\'t message it. Remove it from opt-outs first if they asked to hear from you again');
+  if (!c.session_id) throw fail(409, 'No campaign reached this number, so there is no number to reply from');
+  const { sid, error } = await reserveSession([c.session_id], Infinity);
+  if (!sid) throw fail(409, `Can't reply from ${c.session_id} right now. ${error}`);
+  try {
+    await openwa.sendText(sid, c.chat_id, text, `wac-reply-${crypto.randomUUID()}`);
+    tx(() => {
+      db.prepare("INSERT INTO replies (phone, text, direction, status, session_id, handled) VALUES (?, ?, 'out', 'none', ?, 1)").run(c.phone, text, sid);
+      db.prepare("UPDATE replies SET handled = 1 WHERE phone = ? AND direction = 'in'").run(c.phone);
+    });
+  } finally {
+    releaseSession(sid, 5000);
+  }
+  logEvent(null, 'info', `Reply sent to ${c.phone} from ${sid}`);
+  const { chat_id, ...out } = conversation(c.phone);
+  res.json({ conversation: out });
+}));
+
+/** done: nothing more to say · optout: stop messaging this number. */
+app.post('/api/inbox/:phone', (req, res) => {
+  const c = conversation(inboxPhone(req));
+  const action = String(req.body?.action ?? '');
+  if (action === 'done') db.prepare("UPDATE replies SET handled = 1 WHERE phone = ? AND direction = 'in'").run(c.phone);
+  else if (action === 'optout') {
+    tx(() => {
+      addOptout(c.phone, 'Stopped from the inbox');
+      db.prepare("UPDATE replies SET handled = 1 WHERE phone = ? AND direction = 'in'").run(c.phone);
+    });
+    logEvent(null, 'info', `Opt-out from the inbox: ${c.phone}`);
+  } else throw fail(400, 'Unknown action');
+  const { chat_id, ...out } = conversation(c.phone);
+  res.json({ conversation: out });
+});
+/** The stored digits from the URL; conversation() 404s on unknown ones. */
+function inboxPhone(req) {
+  if (!/^\d{8,15}$/.test(req.params.phone)) throw fail(404, 'No conversation with this number');
+  return req.params.phone;
+}
+
+app.delete('/api/optouts/unmapped/:id', (req, res) => {
+  db.prepare('DELETE FROM unmapped_replies WHERE id = ?').run(int(req.params.id, 'id', 1));
+  res.json({ ok: true });
+});
+
+// ---------- contacts ----------
+
+app.get('/api/contacts', (req, res) => {
+  const q = String(req.query.q ?? '').trim().slice(0, 100);
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const where = q ? "WHERE k.phone LIKE ? ESCAPE '\\' OR k.name LIKE ? ESCAPE '\\'" : '';
+  const args = q ? [like, like] : [];
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM contacts k ${where}`).get(...args).n;
+  const contacts = db.prepare(`SELECT k.phone, k.name, k.source, k.consent, k.on_whatsapp, k.checked_at, k.created_at,
+      (SELECT COUNT(*) FROM recipients r WHERE r.phone = k.phone AND r.status = 'sent') AS sent,
+      (SELECT MAX(sent_at) FROM recipients r WHERE r.phone = k.phone) AS last_sent,
+      EXISTS (SELECT 1 FROM optouts o WHERE o.phone = k.phone) AS opted_out
+    FROM contacts k ${where} ORDER BY k.updated_at DESC LIMIT 50 OFFSET ?`).all(...args, (page - 1) * 50);
+  res.json({ contacts, total, page, pages: Math.max(1, Math.ceil(total / 50)) });
+});
+
+/** wa.me link (and QR) customers use to message the shop first with the join word. */
+app.get('/api/join-link', (req, res) => {
+  const phone = normalizePhone(str(req.query.phone, 'phone', 40, { required: true }));
+  if (!phone) throw fail(400, 'Not a valid phone number');
+  const link = `https://wa.me/${phone}?text=${encodeURIComponent(JOIN_WORD)}`;
+  const qr = qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  res.json({ link, word: JOIN_WORD, svg: qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }) });
 });
 
 app.post('/api/optouts', (req, res) => {
@@ -558,10 +1049,27 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: err.message || 'Internal error' });
 });
 
-app.listen(config.port, () => {
-  console.log(`WA Campaigns listening on :${config.port}`);
+const server = app.listen(config.port, () => {
+  console.log(`Sadaa listening on :${config.port}`);
   for (const w of configWarnings()) console.warn(`Config warning: ${w}`);
   startWorker();
 });
+
+// On redeploy Docker sends SIGTERM: stop taking new sends, let the ones in flight finish, then exit.
+// The wait covers the longest media send; docker compose's stop_grace_period must be longer.
+let stopping = false;
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, async () => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`${sig}: finishing sends in progress`);
+    stopWorker();
+    server.close();
+    const idle = await waitIdle(config.sendTimeoutMs * 3 + 10000);
+    if (!idle) console.warn('Shutdown: sends still in progress, they will be marked interrupted on next start');
+    try { db.close(); } catch { /* already closed */ }
+    process.exit(0);
+  });
+}
 
 export default app;

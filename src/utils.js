@@ -1,3 +1,4 @@
+import { parsePhoneNumberFromString, validatePhoneNumberLength } from 'libphonenumber-js/max';
 import { config } from './config.js';
 
 /** Resolve spintax {a|b|c}, innermost first, without touching {{var}}. */
@@ -29,8 +30,13 @@ export function renderMessage(text, vars, rnd) {
   return spin(fillVars(text, vars), rnd).replace(/[ \t]+$/gm, '').trim();
 }
 
-/** Normalize to international digits, or null if invalid. */
-export function normalizePhone(raw, cc = config.defaultCountryCode) {
+/**
+ * Read a phone number and work out its country from the number itself.
+ * Numbers written with + or 00, or that are valid with a country code already in front, keep it.
+ * Only numbers with no country code (like 01012345678) get `country` (ISO code, e.g. 'EG').
+ * @returns {{ phone: string, country: string|undefined, assumed: boolean } | null}
+ */
+export function parsePhone(raw, country = config.defaultCountry) {
   if (raw === null || raw === undefined) return null;
   let s = String(raw).trim();
   if (!s) return null;
@@ -44,12 +50,66 @@ export function normalizePhone(raw, cc = config.defaultCountryCode) {
   s = s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
   const plus = s.startsWith('+');
   let d = s.replace(/\D/g, '');
-  if (!d) return null;
-  cc = String(cc || '').replace(/\D/g, '');
-  if (d.startsWith('00')) d = d.slice(2);
-  else if (!plus && d.startsWith('0')) d = cc + d.slice(1);
-  else if (!plus && cc && !d.startsWith(cc) && d.length <= 10) d = cc + d;
-  return d.length >= 8 && d.length <= 15 ? d : null;
+  if (!d || d.length > 17) return null;
+  const out = (p, assumed) => ({ phone: p.number.slice(1), country: p.country, assumed });
+  if (plus || d.startsWith('00')) {
+    // written as international: trust it if the length fits that country (metadata can lag new ranges)
+    const p = parsePhoneNumberFromString(`+${plus ? d : d.slice(2)}`);
+    return p?.isPossible() ? out(p, false) : null;
+  }
+  if (!d.startsWith('0')) {
+    const p = parsePhoneNumberFromString(`+${d}`);
+    if (p?.isValid()) return out(p, false);
+  }
+  if (country) {
+    const p = parsePhoneNumberFromString(d, country);
+    if (p?.isValid()) return out(p, true);
+  }
+  return null;
+}
+
+/** International digits without +, or null if the number isn't valid. */
+export function normalizePhone(raw, country = config.defaultCountry) {
+  return parsePhone(raw, country)?.phone ?? null;
+}
+
+/**
+ * The country to assume for numbers without a country code: the one under which most of those
+ * numbers are valid, trying the countries already in the list (most common first), then `fallback`.
+ */
+export function likelyCountry(raws, fallback = config.defaultCountry) {
+  const seen = new Map();
+  const local = [];
+  for (const r of raws) {
+    const c = parsePhone(r, null)?.country;
+    if (c) seen.set(c, (seen.get(c) || 0) + 1);
+    else local.push(r);
+  }
+  const candidates = new Set([...[...seen].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([c]) => c), fallback]);
+  let best = fallback, n = 0;
+  for (const c of candidates) {
+    const k = local.reduce((sum, r) => sum + (parsePhone(r, c) ? 1 : 0), 0);
+    if (k > n) { best = c; n = k; } // ties keep the earlier (more common) country
+  }
+  return best;
+}
+
+export { isSupportedCountry, getCountryCallingCode } from 'libphonenumber-js/max';
+
+const regionName = (c) => { try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(c); } catch { return c; } };
+
+/** Why a phone cell couldn't be read, in words for the person who made the sheet. */
+export function whyInvalid(raw, country) {
+  const s = String(raw ?? '').trim();
+  if (!s) return 'Empty phone cell';
+  if (/[A-Za-z\u0621-\u064A]/.test(s)) return 'Text, not a number';
+  const d = s.replace(/[٠-٩]/g, (x) => x.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (x) => x.charCodeAt(0) - 0x6f0).replace(/\D/g, '');
+  if (!d) return 'Text, not a number';
+  if (/^(\+|00)/.test(s)) return 'Not a valid number for the country code it starts with';
+  const len = validatePhoneNumberLength(d, country);
+  if (len === 'TOO_SHORT') return `Too short for a phone number in ${regionName(country)}`;
+  if (len === 'TOO_LONG') return `Too long for a phone number in ${regionName(country)}`;
+  return `Not a valid phone number in ${regionName(country)}, and no country code fits it`;
 }
 
 /** Local time parts in config.tz. */
@@ -78,3 +138,58 @@ export function mediaTypeFromMime(mime = '') {
 }
 
 export const randInt = (min, max) => Math.floor(min + Math.random() * (max - min + 1));
+
+/** Lowercase, unify Arabic letter forms, drop diacritics, punctuation and emoji, collapse spaces. */
+export function normalizeReply(text) {
+  return String(text ?? '').toLowerCase()
+    .replace(/[ً-ْـ]/g, '') // tashkeel and tatweel
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+const POLITE = /\b(please|pls|plz|thanks|thank you|thx|sorry)\b|لو سمحت|من فضلك|شكرا|لو سمحتي|معلش|يا ريت|ياريت/g;
+// whole-message phrases only, after normalizeReply and dropping polite words, so "مش عايز اللون ده" is not an opt-out
+const STOP_PHRASES = new Set([
+  'stop', 'stop it', 'stop messages', 'stop messaging', 'stop sending', 'stop texting', 'stop messaging me', 'stop sending me messages',
+  'unsubscribe', 'unsubscribe me', 'cancel', 'opt out', 'optout', 'remove me', 'remove my number', 'dont message me', 'do not message me',
+  'ستوب', 'الغاء', 'الغاء الاشتراك', 'الغي الاشتراك', 'ايقاف', 'وقف', 'توقف', 'توقفوا', 'بطل', 'بطلوا', 'كفايه', 'كفايه رسايل',
+  'مش عايز رسايل', 'مش عايزه رسايل', 'مش عاوز رسايل', 'مش عايز رسائل', 'مش عايزه رسائل', 'مش عايز رسايل تاني', 'مش عايزه رسايل تاني',
+  'متبعتليش', 'متبعتليش تاني', 'متبعتش تاني', 'ماتبعتليش تاني', 'لا ترسل', 'لا ترسلوا', 'لا ترسل لي', 'ارجو عدم الارسال', 'ارجو عدم ارسال رسائل',
+  'شيلني', 'شيل رقمي', 'امسح رقمي', 'احذف رقمي', 'امسحوا رقمي', 'احذفوا رقمي', 'الغوا الاشتراك',
+]);
+const JOIN_PHRASES = new Set(['اشترك', 'اشتراك', 'عايز اشترك', 'join', 'subscribe', 'start']);
+
+/** 'stop', 'join' or '' for a customer's reply. */
+export function replyIntent(text) {
+  const t = normalizeReply(text).replace(POLITE, ' ').replace(/\s+/g, ' ').trim();
+  if (STOP_PHRASES.has(t)) return 'stop';
+  if (JOIN_PHRASES.has(t)) return 'join';
+  return '';
+}
+
+const SHORTENER = /\b(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|cutt\.ly|rb\.gy|is\.gd|ow\.ly|shorturl\.at|tiny\.cc|rebrand\.ly)\//i;
+const OPT_OUT_HINT = /\bstop\b|إلغاء|الغاء|ستوب|وقف/i;
+
+/**
+ * Rule checks a message gets before the AI review. Each issue: { version, level: 'fail'|'warn', text }.
+ * @param {string[]} versions message templates
+ * @param {{columns?: string[], hasMedia?: boolean}} ctx columns = imported contact fields
+ */
+export function messageChecks(versions, { columns = [], hasMedia = false } = {}) {
+  const cols = new Set(['name', ...columns.map((c) => c.toLowerCase())]);
+  const out = [];
+  versions.forEach((v, i) => {
+    const add = (level, text) => out.push({ version: i + 1, level, text });
+    if (!v.trim()) { if (!hasMedia) add('fail', 'This version is empty'); return; }
+    const masked = v.replace(/\{\{[^{}]*\}\}/g, '');
+    if ((masked.match(/\{/g) || []).length !== (masked.match(/\}/g) || []).length) add('fail', 'A { or } is unmatched, so a word choice will show up as raw text');
+    for (const [, key, fb] of v.matchAll(/\{\{\s*([^{}|]+?)\s*(\|[^{}]*)?\}\}/g)) {
+      if (!fb && !cols.has(key.toLowerCase())) add('warn', `{{${key}}} isn't in your contact list, so it will be blank. Add a fallback like {{${key}|...}}`);
+    }
+    if (SHORTENER.test(v)) add('warn', 'Short links hide where they go. Use your full website address');
+    if (!OPT_OUT_HINT.test(v)) add('warn', 'No opt-out line. Add something like "Reply STOP to stop these messages"');
+    if (v.length > 1000) add('warn', `${v.length} characters is long for WhatsApp. Aim for under 1,000`);
+  });
+  return out;
+}

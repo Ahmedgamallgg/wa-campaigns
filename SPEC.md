@@ -42,7 +42,9 @@ Base: `${OPENWA_URL}/api`, header `X-API-Key: <key>`. Chat id for a person: `<in
 | Purpose | Call |
 |---|---|
 | List sessions | `GET /sessions` → `[{ id, name, status, phone, pushName, restriction, lastError, ... }]`; `status` ∈ created, initializing, qr_ready, authenticating, **ready**, disconnected, action_required, failed |
-| QR (optional) | `GET /sessions/{id}/qr` |
+| Add a number | `POST /sessions` `{ name }` (3–50 letters, digits, hyphens) → `201 { id, name, status:'created' }`, then `POST /sessions/{id}/start` |
+| QR | `GET /sessions/{id}/qr` → `{ qrCode: 'data:image/png;base64,…', status }`, `400` until `qr_ready` |
+| Phone code instead of QR | `POST /sessions/{id}/pairing-code` `{ phoneNumber: digits }` → `201 { pairingCode, status }`, `409` unless `qr_ready` |
 | Is number on WhatsApp | `GET /sessions/{id}/contacts/check/{number}` → `{ number, exists, whatsappId }` |
 | Send text | `POST /sessions/{id}/messages/send-text` `{ chatId, text }` → `201 { messageId, timestamp }` |
 | Send media | `POST /sessions/{id}/messages/send-image` / `send-video` / `send-audio` / `send-document` with `{ chatId, base64, mimetype, filename?, caption? }` |
@@ -58,7 +60,7 @@ Don't use OpenWA's `send-bulk`.
 
 ```
 wa-campaigns/
-├─ src/config.js, db.js, utils.js, openwa.js, worker.js, server.js
+├─ src/config.js, db.js, utils.js, openwa.js, worker.js, server.js, ai.js
 ├─ public/index.html
 ├─ scripts/mock-openwa.js
 ├─ Dockerfile, docker-compose.yml, .env.example, README.md
@@ -73,9 +75,12 @@ wa-campaigns/
 | `OPENWA_URL` | `http://openwa:2785` | |
 | `OPENWA_API_KEY` | — | From OpenWA `data/.api-key` |
 | `TZ` | `Africa/Cairo` | Daily caps and quiet hours |
-| `DEFAULT_COUNTRY_CODE` | `20` | `01012345678` → `201012345678` |
+| `DEFAULT_COUNTRY` | `EG` | Country for numbers with no country code when the file has no hint. Otherwise each number's country is detected from the number, and local numbers get the file's most common country |
 | `WEBHOOK_TOKEN` | — | Enables `POST /webhook/openwa/:token` |
 | `MAX_ATTEMPTS` | 3 | Per recipient, transient errors |
+| `CHECKS_PER_DAY` | 400 | WhatsApp lookups per number per day for the pre-start check |
+| `ANTHROPIC_API_KEY` | — | Turns on AI reply sorting and AI message review (`claude-opus-5-5`). Empty = AI off; everything else works |
+| `SEND_TIMEOUT_MS` | 60000 | How long a text send waits for OpenWA (media: 3×). Keep `stop_grace_period` above 3× this |
 | `SESSION_FAILURE_TRIP` | 5 | Consecutive failures before benching a session |
 | `SESSION_TRIP_MINUTES` | 30 | Bench duration |
 | `MAX_UPLOAD_MB` | 64 | |
@@ -120,7 +125,10 @@ Error handling:
 | 429 or `SEND_PACING_LIMITED` | Session `nextAt = now + retryAfterSeconds (default 600)`; recipient → `pending`; attempts not counted |
 | 400 / 413 / 422 | Recipient → `failed` permanently with the message |
 | 401 / 403 / 404 | Retry the recipient later; **bench the session** immediately; force a session refresh |
-| 0 (network/timeout), 409, 5xx | attempts++ (→ `failed` at `MAX_ATTEMPTS`, else `pending`); session `fails++`, `nextAt = now + 30 s`; bench at `SESSION_FAILURE_TRIP` |
+| Timeout, 5xx or `409 IDEMPOTENCY_OUTCOME_UNKNOWN` **from a send** | recipient → `failed` "Outcome unknown"; never retried automatically, because the message may have been delivered. Every send carries `Idempotency-Key: wac-<campaignId>-<recipientId>`, so Retry failed replays instead of sending twice |
+| `409 IDEMPOTENCY_KEY_IN_PROGRESS` | recipient → `pending`, session waits 60 s |
+| 0 (network/timeout), 409, 5xx before the send (lookup) or connection refused | attempts++ (→ `failed` at `MAX_ATTEMPTS`, else `pending`); session `fails++` (not for `ENGINE_PAGE_RELOADING`), `nextAt = now + 30 s`; bench at `SESSION_FAILURE_TRIP` |
+| App killed mid-send | on next start, rows left in `sending` → `failed` "Interrupted"; SIGTERM waits up to 3 × `SEND_TIMEOUT_MS` for sends in flight |
 
 On startup: reset any `sending` → `pending`.
 
@@ -128,15 +136,29 @@ On startup: reset any `sending` → `pending`.
 - Manual add/remove in the UI; adding also flips matching `pending` recipients to `opted_out`.
 - `POST /webhook/openwa/:token` (public, timing-safe token compare): reply 200 right away; for `message.received`, not `fromMe`, not a group, where body matches `^(stop|unsubscribe|cancel|الغاء|إلغاء|ايقاف|توقف)$` (case-insensitive) → insert into optouts. Parse defensively (`data|payload|message` → `body|text`, `from|chatId`).
 
+### 7.6 AI (src/ai.js)
+Only message text goes to Anthropic, never phone numbers or names. Structured JSON output; `stop_reason` other than `end_turn`, bad JSON or an API error → the item waits for a person. Server-side fallback (`fallbacks: "default"`) re-runs a declined request on Anthropic's recommended model.
+- **Reply sorting (P11).** Webhook text that isn't an exact STOP/join word, from a phone a campaign reached (`recipients.status = 'sent'`), goes into `replies` and is classified at effort low: opt_out / complaint / wrong_number / interested / question / neutral / auto_reply / other. The first three at high confidence are opted out with reason `AI: …` (undo via `POST /api/replies/:id {action:'undo'}`); at low confidence they wait as `review`. Actions: `optout`, `undo`, `dismiss`, `retry`. AI only ever adds opt-outs.
+- **Message review (P12).** `POST /api/campaigns/:id/review`: rule checks (`messageChecks`: unmatched braces, `{{var}}` not in the list without a fallback, link shorteners, no opt-out line, over 1,000 chars), then an effort-high review per version: clear, says who is writing, has an opt-out, fits the consent source, issues, suggested text. It never rates for getting past filters and never edits the message; "Use this text" copies a suggestion into the editor for the owner to save. Stored in `campaigns.review` with `review_hash` (sha256 of the versions); Start asks for confirmation when the hash doesn't match.
+
+### 7.7 Inbox (P8)
+Every non-group, non-`fromMe` message from a phone a campaign reached (`recipients.status = 'sent'`) is kept in `replies` (`direction = 'in'`), whether or not AI is on; other chats on the same number stay out of Sadaa. Exact STOP words are kept too, already `handled`. Media without text is stored as a placeholder (`hasMedia`/`type` field names are [UNVERIFIED-OPENWA]). `replies.status = 'none'` marks rows outside AI sorting (AI off, STOP words, outgoing), so the Opt-outs AI card lists only `pending`/`done`/`review`. The worker stores the text each person got in `recipients.text`; older sends show the campaign message as written. A conversation **needs a reply** while it has an unhandled incoming message and the phone isn't opted out.
+- `GET /api/inbox/count` → `{needs}` (sidebar badge, every poll) · `GET /api/inbox` → newest 500 conversations; the page filters (Needs reply, Interested, Questions, Opted out, All) and searches them itself · `GET /api/inbox/:phone` → thread (campaign sends + replies in time order), consent, columns, opt-out.
+- `POST /api/inbox/:phone/send {text}`: a person's reply, sent with `reserveSession` from the number that sent them the campaign, not counted toward the daily campaign limit. Refused for opted-out numbers. Marks the conversation handled.
+- `POST /api/inbox/:phone {action}`: `done` · `optout` (reason "Stopped from the inbox").
+- Not built: AI suggested replies (Q5, needs the shop's price list/FAQ), read receipts (P9), notes, manual labels.
+
 ## 8. REST API — see the SHARED CONTRACT in your prompt (it is authoritative).
 
 ## 9. UI (single page, Alpine.js, polls every 5 s)
 
 1. Login
-2. Campaigns list: name, status chip, progress bar, sent/total, failed/invalid, "+ New campaign".
-3. Campaign page: Message (name, textarea `dir="auto"`, variable/spintax help, detected `{{columns}}`, attachment upload/remove, live preview of 3 variations as WhatsApp-style bubbles); Recipients (file import, country code, paste box, import summary, "Clear unsent"); Sending (session checkboxes with status + sent today, min/max delay, daily cap, rest every N for M minutes, quiet hours, scheduled start, number check toggle, throughput estimate "≈ X/hour, Y/day by caps, done in Z"); Test send; Progress (bar + counters, "resting until…", export CSV); recipient table with status filter tabs and paging; activity log; actions Start, Pause, Retry failed, Duplicate, Cancel, Delete. Settings locked while running. Don't overwrite form edits on auto-refresh unless the status changed.
-4. Sessions: status, restriction warning, sent today, benched/next send, Un-bench; point to OpenWA dashboard for QR pairing.
+2. Today (home, `#/today`, `GET /api/today`): counts since local midnight in `TZ` (sent with change vs this time yesterday, people who replied and how many need a reply, opt-outs as a share of sent, numbers found not on WhatsApp); messages per hour today across all numbers, current hour highlighted; up to 5 conversations that need a reply; one card per running campaign (status incl. resting and quiet hours, progress, waiting, failed, rough finish time, numbers, pace, replies so far). Not built: setup checklist, reply-webhook status, daily limit left, quiet-hour shading on the chart.
+2b. Campaigns list (`#/campaigns`): name, status chip, progress bar, sent/total, failed/invalid, "+ New campaign".
+3. Campaign page: Message (name, textarea `dir="auto"`, variable/spintax help, detected `{{columns}}`, attachment upload/remove, live preview of 3 variations as WhatsApp-style bubbles); Recipients (file import or paste, previewed first with `?preview=1`, which saves nothing: people to add from N rows, countries found with shares, numbers with no country code and the country assumed for them with a "Treat them as" picker that re-runs the preview, duplicates, opted out earlier, known not on WhatsApp, not valid with row number, cell and reason (first 500, downloadable as CSV), first 3 rows as read with the phone column letter and the {{fields}} the other columns give; then "Add N people" imports with the same input; "Clear unsent"); Sending (session checkboxes with status + sent today, min/max delay, daily cap, rest every N for M minutes, quiet hours, scheduled start, number check toggle, throughput estimate "≈ X/hour, Y/day by caps, done in Z"); send timeline above it, "When this campaign will send": a day-by-day plan in `TZ` from now (or the scheduled start, or the end of a rest), each day sending at the paced rate until the daily limit (today: what the picked ready numbers have left), quiet hours or midnight, with a 24-hour strip per day, the finish day and time and what slows it; the progress line, Estimate box and Today card use the same finish time. Client-side only; assumes the picked numbers stay ready and get their full limit on later days; Test send; Progress (bar + counters, "resting until…", export CSV); recipient table with status filter tabs and paging; activity log; actions Start, Pause, Retry failed, Duplicate, Cancel, Delete. Settings locked while running. Don't overwrite form edits on auto-refresh unless the status changed.
+4. Numbers (OpenWA sessions, route `#/numbers`, `#/sessions` still works): stats (ready of total, sent today, replies and opt-outs in the last 24 h as a share of people messaged); one card per number with status (Ready, Warming up for the first 7 days after its first campaign send, Resting until… with the reason, Waiting for scan, Restricted, Disconnected), sent today and 7-day reply and opt-out rates of the people it messaged; "Use it again now" un-benches; "Show QR code" (`GET /api/sessions/:sid/qr`, refreshed every poll while shown; response shape [UNVERIFIED-OPENWA]). "Start" for numbers that are created, disconnected or failed (`POST /api/sessions/:sid/start`). "Add numbers" dialog: a list of names to link (OpenWA session names, 3–50 letters, digits or hyphens, no rename), each in turn is created and started (`POST /api/sessions` → OpenWA `POST /sessions` + `/start`), then linked by QR (polled every 3 s, refreshed while showing) or by an 8-character phone code (`POST /api/sessions/:sid/pairing-code` → OpenWA `/pairing-code`, only while `qr_ready`); becomes Linked when the status turns `ready` and moves to the next; Skip leaves it waiting on this page. Endpoints from the OpenWA docs, not yet tried on a real gateway. Not built: pause, remove, OpenWA's own warm-up limits, per-number webhook status.
 5. Opt-outs: list, add, remove.
+6. Inbox: conversation list with filters and search · WhatsApp-style thread with AI labels under replies · reply box (from the campaign's number) · details: consent, campaign, columns, Stop messaging. Three columns ≥1200px, details under the thread below that, list and thread as separate screens on mobile.
 
 ## 10. Deployment
 

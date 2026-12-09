@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 372 68" role="img" aria-labelledby="lockup-title">
+  <title id="lockup-title">Sadaa · صدى</title>
+  <g transform="translate(1 1)" fill="none" stroke="#18181B" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/>
+    <path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/>
+  </g>
+  <!-- one text run: the space keeps a gap whatever font loads; bidi lays out the Arabic -->
+  <text x="74" y="46" font-family="'IBM Plex Sans', 'IBM Plex Sans Arabic', sans-serif" font-size="42" font-weight="600" fill="#141415">Sadaa <tspan xml:lang="ar" font-family="'IBM Plex Sans Arabic', 'IBM Plex Sans', sans-serif" font-weight="500" fill="#18181B">صدى</tspan></text>
+</svg>

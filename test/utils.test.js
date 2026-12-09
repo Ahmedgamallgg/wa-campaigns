@@ -1,20 +1,40 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePhone, spin, fillVars, renderMessage, inQuietHours, mediaTypeFromMime } from '../src/utils.js';
+import { normalizePhone, parsePhone, likelyCountry, spin, fillVars, renderMessage, inQuietHours, mediaTypeFromMime, whyInvalid } from '../src/utils.js';
 
 test('normalizePhone', () => {
-  assert.equal(normalizePhone('01012345678', '20'), '201012345678');
-  assert.equal(normalizePhone('+20 101 234 5678', '20'), '201012345678');
-  assert.equal(normalizePhone('00201012345678', '20'), '201012345678');
-  assert.equal(normalizePhone('201012345678', '20'), '201012345678');
-  assert.equal(normalizePhone('1012345678', '20'), '201012345678');
-  assert.equal(normalizePhone('2.01012345678E+11', '20'), '201012345678');
-  assert.equal(normalizePhone('٠١٠١٢٣٤٥٦٧٨', '20'), '201012345678');
-  assert.equal(normalizePhone('+447911123456', '20'), '447911123456');
-  assert.equal(normalizePhone('123', '20'), null);
-  assert.equal(normalizePhone('abc', '20'), null);
-  assert.equal(normalizePhone('', '20'), null);
-  assert.equal(normalizePhone('+1234567890123456', '20'), null);
+  assert.equal(normalizePhone('01012345678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('+20 101 234 5678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('00201012345678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('201012345678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('1012345678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('2.01012345678E+11', 'EG'), '201012345678');
+  assert.equal(normalizePhone('٠١٠١٢٣٤٥٦٧٨', 'EG'), '201012345678');
+  assert.equal(normalizePhone('+447911123456', 'EG'), '447911123456');
+  assert.equal(normalizePhone('123', 'EG'), null);
+  assert.equal(normalizePhone('abc', 'EG'), null);
+  assert.equal(normalizePhone('', 'EG'), null);
+  assert.equal(normalizePhone('+1234567890123456', 'EG'), null);
+});
+
+test('parsePhone detects the country from the number', () => {
+  // with a country code: kept, whatever the default
+  assert.deepEqual(parsePhone('966501234567', 'EG'), { phone: '966501234567', country: 'SA', assumed: false });
+  assert.deepEqual(parsePhone('+971501234567', 'EG'), { phone: '971501234567', country: 'AE', assumed: false });
+  // no country code: the given country, flagged as assumed
+  assert.deepEqual(parsePhone('01012345678', 'EG'), { phone: '201012345678', country: 'EG', assumed: true });
+  assert.deepEqual(parsePhone('0501234567', 'SA'), { phone: '966501234567', country: 'SA', assumed: true });
+  // local numbers are ambiguous (0501234567 is also an Egyptian landline), so the file's country decides
+  assert.equal(parsePhone('0501234567', 'EG').phone, '20501234567');
+  assert.equal(parsePhone('01012345678', null), null);
+});
+
+test('likelyCountry picks the most common country in the list', () => {
+  assert.equal(likelyCountry(['+966501234567', '966501234568', '+201012345678', '0501234567']), 'SA');
+  assert.equal(likelyCountry(['01012345678', '01112345678'], 'EG'), 'EG');
+  assert.equal(likelyCountry([], 'AE'), 'AE');
+  // one number each from 3 countries, but the local numbers only fit Egypt
+  assert.equal(likelyCountry(['+966501234567', '00971501234567', '201212345678', '01012345678', '01112345678'], 'EG'), 'EG');
 });
 
 test('spin', () => {
@@ -50,4 +70,41 @@ test('inQuietHours', () => {
 test('mediaTypeFromMime', () => {
   assert.equal(mediaTypeFromMime('image/png'), 'image');
   assert.equal(mediaTypeFromMime('application/pdf'), 'document');
+});
+
+import { replyIntent } from '../src/utils.js';
+
+test('replyIntent catches opt-outs in English and Egyptian Arabic', () => {
+  for (const t of ['STOP', 'stop please', 'Stop!!', 'please stop', 'Unsubscribe', 'إلغاء', 'الغاء الاشتراك', 'ستوب 🙏', 'مش عايز رسايل تاني لو سمحت',
+    'متبعتليش تاني', 'احذف رقمي من فضلك', 'كفاية', 'توقّف'])
+    assert.equal(replyIntent(t), 'stop', t);
+});
+
+test('replyIntent ignores ordinary replies that contain stop words', () => {
+  for (const t of ['مش عايز اللون ده', 'stop by tomorrow?', 'cancel my order please send a new one', 'الغاء الطلب', 'بكام؟', '', 'لا'])
+    assert.equal(replyIntent(t), '', t);
+});
+
+test('replyIntent recognises the join word', () => {
+  assert.equal(replyIntent('اشترك'), 'join');
+  assert.equal(replyIntent('أشترك.'), 'join');
+});
+
+import { messageChecks } from '../src/utils.js';
+
+test('messageChecks flags rule problems and passes a clean message', () => {
+  assert.deepEqual(messageChecks(['أهلاً {{name}}، خصم ٢٠٪ من متجر ليلى. ابعت إلغاء لو مش عايز رسايل']), []);
+  const texts = messageChecks(['Hi {{city}} {see|look} bit.ly/x {oops', ''], { columns: [] }).map((x) => `${x.version}:${x.level}`);
+  assert.deepEqual(texts, ['1:fail', '1:warn', '1:warn', '1:warn', '2:fail']);
+  assert.deepEqual(messageChecks(['Hi {{city|there}} reply STOP'], {}), []);
+  assert.deepEqual(messageChecks(['', 'x STOP'], { hasMedia: true }), []);
+  assert.deepEqual(messageChecks(['Hi {{City}} STOP'], { columns: ['city'] }), []);
+});
+
+test('whyInvalid says why a phone cell was skipped', () => {
+  assert.equal(whyInvalid('call after 5', 'EG'), 'Text, not a number');
+  assert.equal(whyInvalid('', 'EG'), 'Empty phone cell');
+  assert.equal(whyInvalid('0101234', 'EG'), 'Too short for a phone number in Egypt');
+  assert.equal(whyInvalid('01912345678', 'EG'), 'Not a valid phone number in Egypt, and no country code fits it');
+  assert.match(whyInvalid('+20 12', 'EG'), /country code it starts with/);
 });

@@ -48,12 +48,72 @@ CREATE TABLE IF NOT EXISTS session_daily (
   session_id TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (session_id, day)
 );
+CREATE TABLE IF NOT EXISTS contacts (
+  phone TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  vars TEXT NOT NULL DEFAULT '{}',
+  source TEXT NOT NULL DEFAULT '',
+  consent TEXT NOT NULL DEFAULT '',
+  on_whatsapp INTEGER, wa_id TEXT, checked_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+-- STOP or join messages whose sender couldn't be turned into a phone number (WhatsApp @lid ids)
+CREATE TABLE IF NOT EXISTS unmapped_replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sender TEXT NOT NULL, intent TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+-- free-text replies from people we messaged, sorted by AI (P11). Exact STOP/join words never get here.
+CREATE TABLE IF NOT EXISTS replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
+  label TEXT, confidence TEXT, reason TEXT NOT NULL DEFAULT '',
+  -- pending: waiting for AI · done: sorted · review: a person decides · dismissed: handled
+  status TEXT NOT NULL DEFAULT 'pending',
+  opted_out INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS replies_status ON replies(status, id);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   campaign_id INTEGER, level TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 `);
+
+// columns added after the first release; CREATE TABLE IF NOT EXISTS won't add them to an existing db
+for (const [table, col, def] of [
+  ['campaigns', 'checking', 'INTEGER NOT NULL DEFAULT 0'],
+  // extra versions of the message and extra attachments, rotated across recipients
+  ['campaigns', 'alt_messages', "TEXT NOT NULL DEFAULT '[]'"],
+  ['campaigns', 'alt_media', "TEXT NOT NULL DEFAULT '[]'"],
+  // last message review (P12) and a hash of the versions it covered
+  ['campaigns', 'review', 'TEXT'],
+  ['campaigns', 'review_hash', 'TEXT'],
+  // the text each person actually got, for the inbox thread
+  ['recipients', 'text', 'TEXT'],
+  // inbox (P8): replies also hold messages sent from the inbox, and whether a person has dealt with them
+  // status 'none' = not part of AI sorting (AI off, STOP words, outgoing)
+  ['replies', 'direction', "TEXT NOT NULL DEFAULT 'in'"],
+  ['replies', 'session_id', 'TEXT'],
+  ['replies', 'handled', 'INTEGER NOT NULL DEFAULT 0'],
+]) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+
+db.exec('CREATE INDEX IF NOT EXISTS replies_phone ON replies(phone, id)');
+
+/** A WhatsApp check younger than this is trusted instead of checking again. */
+export const CHECK_FRESH_MS = 7 * 24 * 3600 * 1000;
+export const freshSince = () => new Date(Date.now() - CHECK_FRESH_MS).toISOString();
+
+/** Record a WhatsApp check result for a phone in the contact book. */
+export function saveCheck(phone, exists, waId) {
+  db.prepare(`INSERT INTO contacts (phone, on_whatsapp, wa_id, checked_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(phone) DO UPDATE SET on_whatsapp = excluded.on_whatsapp, wa_id = excluded.wa_id, checked_at = excluded.checked_at`)
+    .run(phone, exists ? 1 : 0, waId ?? null, new Date().toISOString());
+}
 
 /** Run fn inside a transaction; rolls back on throw. Not re-entrant. */
 export function tx(fn) {

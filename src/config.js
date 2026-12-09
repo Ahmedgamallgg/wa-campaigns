@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isSupportedCountry } from 'libphonenumber-js/max';
 
 const env = process.env;
 const int = (v, d) => (Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : d);
@@ -10,9 +11,14 @@ export const config = {
   openwaUrl: (env.OPENWA_URL || 'http://openwa:2785').replace(/\/+$/, ''),
   openwaApiKey: env.OPENWA_API_KEY || '',
   tz: env.TZ || 'Africa/Cairo',
-  defaultCountryCode: (env.DEFAULT_COUNTRY_CODE || '20').replace(/\D/g, ''),
+  // used only for numbers with no country code when the file itself gives no hint
+  defaultCountry: isSupportedCountry((env.DEFAULT_COUNTRY || '').trim().toUpperCase()) ? env.DEFAULT_COUNTRY.trim().toUpperCase() : 'EG',
   webhookToken: env.WEBHOOK_TOKEN || '',
   maxAttempts: int(env.MAX_ATTEMPTS, 3),
+  // text sends wait this long for OpenWA; media sends wait three times as long
+  sendTimeoutMs: int(env.SEND_TIMEOUT_MS, 60000),
+  // WhatsApp lookups per number per day for the pre-start check; a big list is spread over days
+  checksPerDay: int(env.CHECKS_PER_DAY, 400),
   sessionFailureTrip: int(env.SESSION_FAILURE_TRIP, 5),
   sessionTripMinutes: int(env.SESSION_TRIP_MINUTES, 30),
   maxUploadMb: int(env.MAX_UPLOAD_MB, 64),
@@ -25,6 +31,8 @@ export function configWarnings() {
   if (!config.adminPassword) w.push('ADMIN_PASSWORD is empty: all logins will be refused');
   if (!env.SESSION_SECRET) w.push('SESSION_SECRET not set: logins reset on restart');
   if (!config.openwaApiKey) w.push('OPENWA_API_KEY not set');
+  if (env.DEFAULT_COUNTRY && config.defaultCountry !== env.DEFAULT_COUNTRY.trim().toUpperCase()) w.push(`DEFAULT_COUNTRY "${env.DEFAULT_COUNTRY}" is not a country code like EG or SA, using EG`);
   if (!config.webhookToken) w.push('WEBHOOK_TOKEN not set: STOP webhook disabled');
+  if (!env.ANTHROPIC_API_KEY) w.push('ANTHROPIC_API_KEY not set: AI reply sorting and AI message review are off');
   return w;
 }
