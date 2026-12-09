@@ -145,6 +145,22 @@
   .qr { align-self: center; width: 220px; max-width: 100%; background: #fff; border-radius: 12px; padding: 8px; }
   .qr svg, .qr img { display: block; width: 100%; height: auto; }
 
+  /* add numbers dialog */
+  dialog.sheet { border: 0; padding: 0; border-radius: 16px; width: min(880px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); background: var(--card); color: var(--ink); box-shadow: var(--float); }
+  dialog.sheet::backdrop { background: rgba(10, 10, 12, .45); }
+  .sheet-head, .sheet-foot { display: flex; align-items: center; gap: 12px; padding: 20px 24px; }
+  .sheet-head { border-bottom: 1px solid var(--line); } .sheet-foot { border-top: 1px solid var(--line); flex-wrap: wrap; }
+  .sheet-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); min-height: 420px; }
+  .sheet-body > div { padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sheet-body > div:first-child { border-inline-end: 1px solid var(--line); background: var(--bg); }
+  .link-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .link-list li { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--card); display: grid; gap: 8px; }
+  .link-list li.cur { border-color: var(--ink); }
+  .link-list .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--field); font: 500 12px var(--mono); flex: none; }
+  .steps { margin: 0; padding-inline-start: 20px; display: grid; gap: 8px; color: var(--ink2); }
+  .pair-code { font: 500 32px var(--mono); letter-spacing: .12em; }
+  @media (max-width: 760px) { .sheet-body { grid-template-columns: 1fr; } .sheet-body > div:first-child { border-inline-end: 0; border-bottom: 1px solid var(--line); } }
+
   /* today: messages per hour */
   .hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 4px; height: 168px; align-items: end; }
   .hours > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 6px; min-width: 0; }
@@ -391,7 +407,7 @@ function app() {
     authed: null, password: '', loginError: '', me: null,
     view: 'today', today: null, id: null, tab: 'message', navOpen: false, menuOpen: false,
     toasts: [], busy: false, loadError: '',
-    campaigns: null, sessions: [], sessDay: null, qr: null, sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
+    campaigns: null, sessions: [], sessDay: null, qr: null, add: null, sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
     inboxNeeds: 0, convs: null, inboxFilter: 'needs', inboxQ: '', convPhone: null, conv: null, replyText: '', sending: false,
     contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null,
     refreshing: false, previewFor: '', reviewing: false,
@@ -751,7 +767,7 @@ function app() {
       if (s.restriction) return ['c-bad', 'Restricted'];
       if (this.benched(s)) return ['c-warn', `Resting until ${hm(s.runtime.benchedUntil)}`];
       if (s.status === 'ready') return this.warmDay(s) ? ['c-info', 'Warming up'] : ['c-ok', 'Ready'];
-      return { qr_ready: ['c-info', 'Waiting for scan'], created: ['c-info', 'Starting'], initializing: ['c-info', 'Starting'], authenticating: ['c-info', 'Linking'],
+      return { qr_ready: ['c-info', 'Waiting for scan'], created: ['', 'Not started'], initializing: ['c-info', 'Starting'], authenticating: ['c-info', 'Linking'],
         disconnected: ['c-warn', 'Disconnected'], action_required: ['c-warn', 'Needs action'], failed: ['c-bad', 'Failed'] }[s.status] || ['', s.status === 'unknown' ? 'Not found' : s.status];
     },
     // day 1-7 of the first week after this number's first campaign send, else 0
@@ -764,7 +780,9 @@ function app() {
       if (s.restriction) return `WhatsApp restricted this account: ${s.restriction}. Campaigns skip it until it ends`;
       if (this.benched(s)) return `${s.runtime.benchWhy || 'Sends kept failing'}, so Sadaa stopped using this number until ${hm(s.runtime.benchedUntil)}. Check that the phone is online and has signal`;
       if (s.status === 'qr_ready') return 'Scan the code with the phone that has this number to finish linking it';
-      if (['disconnected', 'action_required', 'failed'].includes(s.status)) return 'Not connected. Open the OpenWA dashboard to link it again';
+      if (s.status === 'created') return 'Added but not started. Press Start to get its QR code';
+      if (['disconnected', 'failed'].includes(s.status)) return 'Not connected. Press Start to reconnect it, or scan a new QR code if WhatsApp unlinked it';
+      if (s.status === 'action_required') return 'Not connected. Open the OpenWA dashboard to see what it needs';
       if (s.status !== 'ready') return 'OpenWA is starting this number';
       if (this.warmDay(s)) return `Day ${this.warmDay(s)} of 7. Keep a new number to 20 to 30 new people a day this week`;
       if (!s.firstSentAt) return 'Not used by a campaign yet. Start slow: 20 to 30 new people a day for the first week';
@@ -807,6 +825,78 @@ function app() {
         eta = days < 1 ? fmtDur((pending / perHour) * 3600) : `${days.toFixed(1)} days`;
       }
       return { perHour: Math.round(perHour), perDay: Math.round(perDay), eta, pending, S, capBound: byCap < byPace };
+    },
+
+    // ---------- add numbers ----------
+    // one row per number to link; each becomes an OpenWA session when its turn comes, then waits for a scan or a code
+    openAdd() {
+      this.add = { items: [this.newItem()], cur: 0, mode: 'qr', qr: null, pairPhone: '', pairCode: '', error: '' };
+      this.$refs.addDlg.showModal();
+      this.addTimer = setInterval(() => this.pollAdd(), 3000);
+    },
+    newItem() {
+      const taken = new Set([...this.sessions.map((s) => s.name), ...(this.add?.items || []).map((i) => i.name)]);
+      let n = this.sessions.length + (this.add?.items.length || 0) + 1;
+      while (taken.has(`number-${n}`)) n++;
+      return { name: `number-${n}`, id: null, state: 'todo', phone: null };
+    },
+    closeAdd() {
+      clearInterval(this.addTimer);
+      if (this.$refs.addDlg.open) this.$refs.addDlg.close();
+      this.add = null;
+      this.loadSessions(true).catch(() => {});
+    },
+    get addItem() { return this.add?.items[this.add.cur]; },
+    async linkItem() {
+      const it = this.addItem;
+      if (!/^[A-Za-z0-9-]{3,50}$/.test(it.name)) { this.add.error = 'Use 3 to 50 letters, numbers or hyphens, like sales-4'; return; }
+      this.add.error = '';
+      it.state = 'creating';
+      try {
+        const r = await this.api('POST', '/api/sessions', { name: it.name });
+        Object.assign(it, { id: r.session.id, state: 'waiting' });
+        if (!r.started) this.add.error = 'OpenWA created the number but didn\'t start it. Press Try again';
+        this.pollAdd();
+      } catch (e) { it.state = 'todo'; this.add.error = e.message; }
+    },
+    async retryStart() {
+      this.add.error = '';
+      try { await this.api('POST', `/api/sessions/${enc(this.addItem.id)}/start`); this.pollAdd(); } catch (e) { this.add.error = e.message; }
+    },
+    async pollAdd() {
+      const it = this.addItem;
+      if (!it || it.state !== 'waiting' || this.add.polling) return;
+      this.add.polling = true;
+      try {
+        const s = (await this.api('GET', '/api/sessions?refresh=1')).sessions.find((x) => x.id === it.id);
+        it.status = s?.status;
+        if (s?.status === 'ready') {
+          Object.assign(it, { state: 'linked', phone: s.phone });
+          Object.assign(this.add, { qr: null, pairCode: '', pairPhone: '' });
+          this.toast(`${it.name} is linked`);
+          this.nextItem();
+        } else if (s?.status === 'qr_ready' && this.add.mode === 'qr') {
+          this.add.qr = await this.api('GET', `/api/sessions/${enc(it.id)}/qr`).catch(() => this.add.qr);
+        }
+      } catch (e) { this.add.error = e.message; } finally { if (this.add) this.add.polling = false; }
+    },
+    nextItem() {
+      const i = this.add.items.findIndex((x, n) => n > this.add.cur && x.state === 'todo');
+      if (i >= 0) Object.assign(this.add, { cur: i, qr: null, pairCode: '', pairPhone: '', error: '' });
+    },
+    skipItem() {
+      // the session stays in OpenWA, waiting for a scan; the Numbers page shows its QR code
+      Object.assign(this.addItem, { state: 'skipped' });
+      this.nextItem();
+    },
+    async getPairCode() {
+      this.add.error = '';
+      try { this.add.pairCode = (await this.api('POST', `/api/sessions/${enc(this.addItem.id)}/pairing-code`, { phone: this.add.pairPhone })).code; }
+      catch (e) { this.add.error = e.message; }
+    },
+    async startSession(id) {
+      await this.act(() => this.api('POST', `/api/sessions/${enc(id)}/start`), 'Starting. The QR code shows here in a few seconds');
+      await this.loadSessions(true).catch(() => {});
     },
 
     // ---------- today ----------
@@ -960,6 +1050,98 @@ function app() {
 </div>
 
 <div class="center" :hidden="!(authed === null)">Loading…</div>
+
+<dialog class="sheet" x-ref="addDlg" aria-labelledby="h-add" @close="add && closeAdd()">
+  <template x-if="add">
+    <div>
+      <div class="sheet-head">
+        <div><h2 id="h-add" style="font-size:18px">Add numbers</h2><p class="muted small">Link as many as you need. Each one gets its own code</p></div>
+        <button type="button" class="sm push" aria-label="Close" @click="closeAdd()">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div>
+          <div class="row"><strong style="font-weight:500">Numbers to link</strong><span class="push xs muted" x-text="`${add.items.filter((i) => i.state === 'linked').length} of ${add.items.length} linked`"></span></div>
+          <ol class="link-list">
+            <template x-for="(it, i) in add.items" :key="i">
+              <li :class="i === add.cur && 'cur'">
+                <div class="row" style="flex-wrap:nowrap;gap:10px">
+                  <span class="n" x-text="it.state === 'linked' ? '✓' : i + 1"></span>
+                  <div style="min-width:0"><div class="mono" x-text="it.name"></div>
+                    <div class="xs muted" x-text="it.state === 'linked' ? phone(it.phone) : it.state === 'skipped' ? 'Skipped, waits on the Numbers page' : i === add.cur ? (it.state === 'todo' ? 'Name it, then get its code' : 'Showing its code now') : 'Next'"></div></div>
+                  <span class="chip c-ok push" :hidden="it.state !== 'linked'"><i></i>Linked</span>
+                  <button type="button" class="sm push" :hidden="!(it.state === 'todo' && i !== add.cur)" @click="add.items.splice(i, 1); if (i < add.cur) add.cur--">Remove</button>
+                </div>
+                <div class="field" :hidden="!(i === add.cur && it.state === 'todo')">
+                  <label :for="'add-name-' + i">Name</label>
+                  <input :id="'add-name-' + i" class="mono" x-model.trim="it.name" maxlength="50" pattern="[A-Za-z0-9-]{3,50}" @keydown.enter.prevent="linkItem()" aria-describedby="add-name-help">
+                  <span id="add-name-help" class="xs muted">Letters, numbers and hyphens. Shown on campaigns and in the inbox, and can't be changed later</span>
+                </div>
+              </li>
+            </template>
+          </ol>
+          <button type="button" @click="add.items.push(newItem())">+ Add another number</button>
+          <p class="small muted" style="margin-top:auto">Start a new number slowly: 20 to 30 new people a day for its first week. The Numbers page shows it as warming up.</p>
+        </div>
+
+        <div>
+          <p class="alert" role="alert" :hidden="!add.error" x-text="add.error"></p>
+          <template x-if="addItem && addItem.state === 'todo'">
+            <div class="stack" style="gap:12px">
+              <p style="color:var(--ink2)">Pick a name for this number, then get a code to link it. Have the phone with that number nearby.</p>
+              <button type="button" class="primary" style="align-self:flex-start" @click="linkItem()">Get a code for <span class="mono" x-text="addItem.name"></span></button>
+            </div>
+          </template>
+          <p class="muted" :hidden="!(addItem?.state === 'creating')">Adding the number in OpenWA…</p>
+          <template x-if="addItem?.state === 'waiting'">
+            <div class="stack" style="gap:16px">
+              <div class="seg" role="group" aria-label="How to link" style="align-self:flex-start">
+                <button type="button" :aria-pressed="add.mode === 'qr'" @click="add.mode = 'qr'; pollAdd()">Scan QR code</button>
+                <button type="button" :aria-pressed="add.mode === 'code'" @click="add.mode = 'code'">Phone number code</button>
+              </div>
+              <div class="row" style="align-items:flex-start;gap:24px" :hidden="add.mode !== 'qr'">
+                <ol class="steps" style="flex:1;min-width:220px">
+                  <li>Open WhatsApp on the phone that has this number</li>
+                  <li>Go to Settings, then Linked devices</li>
+                  <li>Tap Link a device and point the camera at this code</li>
+                </ol>
+                <div style="display:grid;gap:8px;justify-items:center">
+                  <div class="qr" :hidden="!add.qr"><img :src="add.qr?.img" :alt="`QR code to link ${addItem.name}`" :hidden="!add.qr?.img"><div x-html="add.qr?.svg || ''" :hidden="!add.qr?.svg"></div></div>
+                  <div class="qr skel" style="height:220px" :hidden="!!add.qr"></div>
+                  <span class="xs muted" x-text="add.qr ? 'Waiting for the scan. The code refreshes by itself' : addItem.status === 'qr_ready' ? 'Loading the code…' : 'OpenWA is starting the number…'"></span>
+                  <button type="button" class="sm" :hidden="!(['created', 'disconnected', 'failed'].includes(addItem.status))" @click="retryStart()">Try again</button>
+                </div>
+              </div>
+              <div class="stack" style="gap:12px" :hidden="add.mode !== 'code'">
+                <p class="small" style="color:var(--ink2)">For a phone that can't scan. Enter its number, then type the code on that phone.</p>
+                <div class="row" style="align-items:flex-end">
+                  <div class="field" style="flex:1;min-width:200px"><label for="add-pair">Phone number</label><input id="add-pair" type="tel" inputmode="tel" dir="ltr" class="mono" x-model.trim="add.pairPhone" placeholder="01012345678" @keydown.enter.prevent="getPairCode()"></div>
+                  <button type="button" @click="getPairCode()" :disabled="!add.pairPhone">Get code</button>
+                </div>
+                <div :hidden="!add.pairCode" class="stack" style="gap:8px">
+                  <span class="pair-code" x-text="(add.pairCode || '').replace(/^(.{4})(.{4})$/, '$1-$2')"></span>
+                  <ol class="steps">
+                    <li>Open WhatsApp on that phone, then Settings and Linked devices</li>
+                    <li>Tap Link a device, then Link with phone number instead</li>
+                    <li>Type this code. It works for a few minutes</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+          </template>
+          <div class="stack" style="gap:8px" :hidden="!(addItem?.state === 'linked' || addItem?.state === 'skipped')">
+            <strong style="font-weight:500" x-text="add.items.every((i) => i.state === 'linked') ? 'All numbers are linked' : 'Nothing left to link here'"></strong>
+            <p class="muted small">Campaigns can use linked numbers now. Add another, or close this.</p>
+          </div>
+        </div>
+      </div>
+      <div class="sheet-foot">
+        <span class="small muted">You can close this. Numbers you haven't linked wait on the Numbers page</span>
+        <button type="button" class="push" :hidden="!(addItem?.state === 'waiting' && add.items.some((x, n) => n > add.cur && x.state === 'todo'))" @click="skipItem()" x-text="`Skip ${addItem?.name}`"></button>
+        <button type="button" class="primary" :class="!(addItem?.state === 'waiting' && add.items.some((x, n) => n > add.cur && x.state === 'todo')) && 'push'" @click="closeAdd()">Done</button>
+      </div>
+    </div>
+  </template>
+</dialog>
 
 <!-- Login -->
 <template x-if="authed === false">
@@ -1574,6 +1756,7 @@ function app() {
       <div class="page-head">
         <div><h1 id="h-sessions">Numbers</h1><p class="muted">Each number is a WhatsApp account linked by QR code in OpenWA. Campaigns spread messages across the ones you pick.</p></div>
         <button type="button" class="push" @click="act(() => loadSessions(true))" :disabled="busy">Refresh</button>
+        <button type="button" class="primary" @click="openAdd()">Add numbers</button>
       </div>
       <div class="stats" :hidden="!(sessions.length)">
         <div class="card stat"><span class="l">Ready</span><span class="v" x-text="sessStats.ready"></span><span class="d" x-text="`of ${sessStats.total}` + (sessStats.notes ? `, ${sessStats.notes}` : '')"></span></div>
@@ -1584,8 +1767,8 @@ function app() {
       <div class="card" :hidden="!(!sessionsLoaded)"><div class="skel" style="width:50%"></div><div class="skel"></div></div>
       <div class="card empty" :hidden="!(sessionsLoaded && !sessions.length && !loadError)">
         <strong>No numbers yet</strong>
-        <p class="muted">Link a number by QR code in the OpenWA dashboard, then press Refresh.</p>
-        <button class="primary" type="button" @click="act(() => loadSessions(true))" :disabled="busy">Refresh</button>
+        <p class="muted">Link a WhatsApp number by scanning a QR code with the phone that has it.</p>
+        <button class="primary" type="button" @click="openAdd()">Add numbers</button>
       </div>
       <div class="row" :hidden="!(sessions.length)" style="align-items:baseline"><h2>Your numbers</h2><span class="muted small">Reply and opt-out rates from the last 7 days</span></div>
       <div class="sessions">
@@ -1606,7 +1789,8 @@ function app() {
               <div><span>Reply rate</span><b x-text="pct(s.week.replied, s.week.sent)"></b></div>
               <div><span>Opt-outs</span><b x-text="pct(s.week.opted_out, s.week.sent)"></b></div>
             </div>
-            <div class="row" :hidden="!(benched(s) || s.runtime.fails || s.status === 'qr_ready')">
+            <div class="row" :hidden="!(benched(s) || s.runtime.fails || ['qr_ready', 'created', 'disconnected', 'failed'].includes(s.status))">
+              <button type="button" class="sm push" :hidden="!['created', 'disconnected', 'failed'].includes(s.status)" @click="startSession(s.id)" :disabled="busy">Start</button>
               <span class="small" style="color:var(--warn)" :hidden="!(s.runtime.fails && !benched(s))" x-text="s.runtime.fails === 1 ? 'Last send failed' : `${s.runtime.fails} sends failed in a row`"></span>
               <button type="button" class="sm push" :hidden="!benched(s)" @click="resetSession(s.id)" :disabled="busy">Use it again now</button>
               <button type="button" class="sm push" :hidden="!(s.status === 'qr_ready')" @click="qr?.sid === s.id ? (qr = null) : showQr(s.id)" x-text="qr?.sid === s.id ? 'Hide QR code' : 'Show QR code'"></button>

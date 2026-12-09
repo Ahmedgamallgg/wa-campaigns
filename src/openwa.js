@@ -43,7 +43,11 @@ async function call(method, path, body, timeoutMs = 60000, headers = {}) {
 const enc = encodeURIComponent;
 export const openwa = {
   listSessions: () => call('GET', '/sessions', null, 15000),
+  // linking a new number: create, start (OpenWA then makes a QR), then scan the QR or enter a pairing code
+  createSession: (name) => call('POST', '/sessions', { name }, 15000),
+  startSession: (id) => call('POST', `/sessions/${enc(id)}/start`, null, 60000),
   getQr: (id) => call('GET', `/sessions/${enc(id)}/qr`, null, 15000),
+  pairingCode: (id, phoneNumber) => call('POST', `/sessions/${enc(id)}/pairing-code`, { phoneNumber }, 30000),
   // [UNVERIFIED-OPENWA] from the docs: turns a privacy id (…@lid) into the phone number behind it
   phoneForLid: (id, lid) => call('GET', `/sessions/${enc(id)}/contacts/${enc(lid)}/phone`, null, 15000),
   checkNumber: (id, number) => call('GET', `/sessions/${enc(id)}/contacts/check/${enc(number)}`, null, 30000),

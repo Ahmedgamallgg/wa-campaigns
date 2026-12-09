@@ -398,10 +398,48 @@ app.get('/api/sessions', h(async (req, res) => {
   });
 }));
 
+/** Add a number: OpenWA session names are 3-50 letters, digits or hyphens, and can't be renamed later. */
+app.post('/api/sessions', h(async (req, res) => {
+  const name = str(req.body?.name, 'name', 50, { required: true }).trim();
+  if (!/^[A-Za-z0-9-]{3,50}$/.test(name)) throw fail(400, 'Use 3 to 50 letters, numbers or hyphens for the name, like sales-4');
+  if ((await getSessions(true)).some((s) => s.name === name)) throw fail(409, `You already have a number called ${name}`);
+  const s = await openwa.createSession(name);
+  // start right away so OpenWA makes a QR code; if this fails the number shows "Start" on the Numbers page
+  let started = true;
+  try { await openwa.startSession(s.id); } catch (e) { started = false; console.warn(`Start ${s.id}: ${e.message}`); }
+  await getSessions(true);
+  res.json({ session: { id: s.id, name: s.name ?? name }, started });
+}));
+
+app.post('/api/sessions/:sid/start', h(async (req, res) => {
+  await openwa.startSession(str(req.params.sid, 'session id', 200));
+  await getSessions(true);
+  res.json({ ok: true });
+}));
+
+/** Link by typing a code on the phone instead of scanning. OpenWA only gives one while the QR is showing. */
+app.post('/api/sessions/:sid/pairing-code', h(async (req, res) => {
+  const sid = str(req.params.sid, 'session id', 200);
+  const phone = normalizePhone(str(req.body?.phone, 'phone', 40, { required: true }));
+  if (!phone) throw fail(400, 'That phone number doesn\'t look right. Include the country code if it isn\'t local');
+  try {
+    const r = await openwa.pairingCode(sid, phone);
+    res.json({ code: r?.pairingCode, phone });
+  } catch (e) {
+    if (e.status === 409) throw fail(409, 'OpenWA isn\'t ready for a code yet, or this phone is already linked to another number here. Wait a few seconds and try again');
+    throw e;
+  }
+}));
+
 /** QR code for a number waiting to be linked. */
 app.get('/api/sessions/:sid/qr', h(async (req, res) => {
-  const r = await openwa.getQr(str(req.params.sid, 'session id', 200));
-  // shortcut: [UNVERIFIED-OPENWA] response shape; accepts an image data URL or the raw QR text under qr/qrCode/data
+  const sid = str(req.params.sid, 'session id', 200);
+  let r;
+  try { r = await openwa.getQr(sid); } catch (e) {
+    if (e.status === 400) throw fail(409, 'The QR code isn\'t ready yet. OpenWA is still starting this number');
+    throw e;
+  }
+  // OpenWA docs: { qrCode: 'data:image/png;base64,…' }; raw QR text is still drawn here in case an engine sends that
   const v = [r?.qr, r?.qrCode, r?.data, typeof r === 'string' ? r : null].find((x) => typeof x === 'string' && x);
   if (!v) throw fail(404, 'No QR code right now. The number may already be linked, or OpenWA is still starting it');
   if (v.startsWith('data:image/')) return res.json({ img: v });
