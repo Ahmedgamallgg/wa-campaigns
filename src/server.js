@@ -349,13 +349,38 @@ app.get('/api/me', (req, res) => res.json({ ok: true, ai: aiEnabled(), tz: confi
 app.get('/api/sessions', h(async (req, res) => {
   const list = await getSessions(req.query.refresh === '1');
   const rt = getRuntime();
+  const since = (days) => new Date(Date.now() - days * DAY_MS).toISOString();
+  // per number, last 7 days: of the people it messaged, how many replied or opted out afterwards
+  const week = new Map(db.prepare(`SELECT x.session_id AS sid, COUNT(*) AS sent,
+      SUM(EXISTS (SELECT 1 FROM replies r WHERE r.phone = x.phone AND r.direction = 'in' AND r.created_at >= x.sent_at)) AS replied,
+      SUM(EXISTS (SELECT 1 FROM optouts o WHERE o.phone = x.phone AND o.created_at >= x.sent_at)) AS opted_out
+    FROM recipients x WHERE x.status = 'sent' AND x.sent_at >= ? GROUP BY x.session_id`).all(since(7)).map((r) => [r.sid, r]));
+  const first = new Map(db.prepare("SELECT session_id AS sid, MIN(sent_at) AS at FROM recipients WHERE status = 'sent' GROUP BY session_id").all().map((r) => [r.sid, r.at]));
   res.json({
     sessions: list.map((s) => ({
       id: s.id, name: s.name ?? s.id, status: s.status, phone: s.phone ?? null, pushName: s.pushName ?? null,
       restriction: s.restriction ?? null, lastError: s.lastError ?? null, sentToday: todayCount(s.id),
       runtime: rt[s.id] ?? { nextAt: null, fails: 0, benchedUntil: null, busy: false },
+      week: week.get(s.id) ?? { sent: 0, replied: 0, opted_out: 0 }, firstSentAt: first.get(s.id) ?? null,
     })),
+    // last 24 hours across all numbers, for the stats above the cards
+    day: db.prepare(`SELECT (SELECT COUNT(*) FROM recipients WHERE status = 'sent' AND sent_at >= ?1) AS sent,
+      (SELECT COUNT(DISTINCT phone) FROM replies WHERE direction = 'in' AND created_at >= ?1) AS replied,
+      (SELECT COUNT(*) FROM optouts WHERE created_at >= ?1) AS opted_out`).get(since(1)),
   });
+}));
+
+/** QR code for a number waiting to be linked. */
+app.get('/api/sessions/:sid/qr', h(async (req, res) => {
+  const r = await openwa.getQr(str(req.params.sid, 'session id', 200));
+  // shortcut: [UNVERIFIED-OPENWA] response shape; accepts an image data URL or the raw QR text under qr/qrCode/data
+  const v = [r?.qr, r?.qrCode, r?.data, typeof r === 'string' ? r : null].find((x) => typeof x === 'string' && x);
+  if (!v) throw fail(404, 'No QR code right now. The number may already be linked, or OpenWA is still starting it');
+  if (v.startsWith('data:image/')) return res.json({ img: v });
+  const qr = qrcode(0, 'L');
+  qr.addData(v);
+  qr.make();
+  res.json({ svg: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }) });
 }));
 
 app.post('/api/sessions/:sid/reset', (req, res) => {

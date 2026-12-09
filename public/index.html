@@ -133,6 +133,18 @@
   .empty strong { font-size: 16px; font-weight: 500; }
   .skel { height: 14px; border-radius: 6px; background: var(--raised); }
 
+  /* stats: label, mono figure, what it compares to */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .stat { padding: 16px 20px; gap: 4px; }
+  .stat .l { font-size: 13px; color: var(--muted); }
+  .stat .v { font-family: var(--mono); font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .stat .v small { font: 14px var(--sans); color: var(--muted); }
+  .stat .d { font-size: 12px; color: var(--muted); }
+  .kv3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-top: 12px; border-top: 1px solid var(--line2); }
+  .kv3 span { display: block; font-size: 12px; color: var(--muted); } .kv3 b { font: 500 16px var(--mono); font-variant-numeric: tabular-nums; }
+  .qr { align-self: center; width: 220px; max-width: 100%; background: #fff; border-radius: 12px; padding: 8px; }
+  .qr svg, .qr img { display: block; width: 100%; height: auto; }
+
   /* chips: status only */
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; font-weight: 500; font-size: 12px; white-space: nowrap; background: var(--gray-soft); color: var(--ink2); }
   .chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--gray-dot); }
@@ -312,7 +324,8 @@
     button, .btn, input, .nav a, .side .logout { min-height: 44px; }
     .var, .seg button, .tabs button, button.sm, .btn.sm { min-height: 44px; }
     .tabs { gap: 0; } .tabs button { padding: 0 10px; }
-    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tiles, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .stat { padding: 12px 16px; }
     .head-actions { width: 100%; } .head-actions > * { flex: 1 1 auto; }
     .head-actions .menu-wrap { flex: 0 0 auto; }
     .big { font-size: 32px; }
@@ -361,7 +374,7 @@ function app() {
     authed: null, password: '', loginError: '', me: null,
     view: 'campaigns', id: null, tab: 'message', navOpen: false, menuOpen: false,
     toasts: [], busy: false, loadError: '',
-    campaigns: null, sessions: [], sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
+    campaigns: null, sessions: [], sessDay: null, qr: null, sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
     inboxNeeds: 0, convs: null, inboxFilter: 'needs', inboxQ: '', convPhone: null, conv: null, replyText: '', sending: false,
     contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null,
     refreshing: false, previewFor: '', reviewing: false,
@@ -426,7 +439,7 @@ function app() {
       const m = h.match(/^\/campaign\/(\d+)/);
       const ib = h.match(/^\/inbox(?:\/(\d+))?/);
       if (ib && ib[1] !== this.convPhone) Object.assign(this, { convPhone: ib[1] ?? null, conv: null, replyText: '' });
-      const view = m ? 'campaign' : ib ? 'inbox' : h.startsWith('/sessions') ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/contacts') ? 'contacts' : 'campaigns';
+      const view = m ? 'campaign' : ib ? 'inbox' : (h.startsWith('/numbers') || h.startsWith('/sessions')) ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/contacts') ? 'contacts' : 'campaigns';
       Object.assign(this, { view, loadError: '', navOpen: false, menuOpen: false });
       if (view === 'campaign') {
         this.id = +m[1];
@@ -716,10 +729,41 @@ function app() {
     },
     benched(s) { return s.runtime?.benchedUntil > Date.now(); },
     sessChip(s) {
-      if (s.restriction) return ['c-warn', 'Restricted'];
-      if (this.benched(s)) return ['c-warn', 'Benched'];
-      if (s.status === 'ready') return ['c-ok', 'Ready'];
-      return ['', s.status === 'unknown' ? 'Not found' : s.status];
+      if (s.restriction) return ['c-bad', 'Restricted'];
+      if (this.benched(s)) return ['c-warn', `Resting until ${hm(s.runtime.benchedUntil)}`];
+      if (s.status === 'ready') return this.warmDay(s) ? ['c-info', 'Warming up'] : ['c-ok', 'Ready'];
+      return { qr_ready: ['c-info', 'Waiting for scan'], created: ['c-info', 'Starting'], initializing: ['c-info', 'Starting'], authenticating: ['c-info', 'Linking'],
+        disconnected: ['c-warn', 'Disconnected'], action_required: ['c-warn', 'Needs action'], failed: ['c-bad', 'Failed'] }[s.status] || ['', s.status === 'unknown' ? 'Not found' : s.status];
+    },
+    // day 1-7 of the first week after this number's first campaign send, else 0
+    warmDay(s) {
+      if (!s.firstSentAt) return 0;
+      const d = Math.floor((Date.now() - new Date(s.firstSentAt)) / 864e5) + 1;
+      return d <= 7 ? d : 0;
+    },
+    sessNote(s) {
+      if (s.restriction) return `WhatsApp restricted this account: ${s.restriction}. Campaigns skip it until it ends`;
+      if (this.benched(s)) return `${s.runtime.benchWhy || 'Sends kept failing'}, so Sadaa stopped using this number until ${hm(s.runtime.benchedUntil)}. Check that the phone is online and has signal`;
+      if (s.status === 'qr_ready') return 'Scan the code with the phone that has this number to finish linking it';
+      if (['disconnected', 'action_required', 'failed'].includes(s.status)) return 'Not connected. Open the OpenWA dashboard to link it again';
+      if (s.status !== 'ready') return 'OpenWA is starting this number';
+      if (this.warmDay(s)) return `Day ${this.warmDay(s)} of 7. Keep a new number to 20 to 30 new people a day this week`;
+      if (!s.firstSentAt) return 'Not used by a campaign yet. Start slow: 20 to 30 new people a day for the first week';
+      return '';
+    },
+    pct(n, of) { return of ? `${Math.round((n / of) * 1000) / 10}%` : '—'; },
+    get sessStats() {
+      const S = this.sessions, by = (st) => S.filter((s) => s.status === st).length;
+      const ready = S.filter((s) => s.status === 'ready' && !s.restriction && !this.benched(s)).length;
+      const notes = [[by('qr_ready'), 'waiting for scan'], [S.filter((s) => s.restriction).length, 'restricted'], [S.filter((s) => this.benched(s)).length, 'resting'],
+        [S.filter((s) => ['disconnected', 'action_required', 'failed'].includes(s.status)).length, 'disconnected']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`);
+      return { ready, total: S.length, notes: notes.join(', '), sentToday: S.reduce((a, s) => a + s.sentToday, 0) };
+    },
+    async showQr(sid, quiet) {
+      try {
+        const r = await this.api('GET', `/api/sessions/${enc(sid)}/qr`);
+        this.qr = { sid, ...r };
+      } catch (e) { if (!quiet) this.toast(e.message, 'error'); this.qr = null; }
     },
     health(s) { return s.status !== 'ready' ? '' : s.restriction || this.benched(s) ? 'warn' : 'ok'; },
     sessLine(s) {
@@ -800,7 +844,13 @@ function app() {
     // ---------- sessions ----------
     async loadSessions(force) {
       try {
-        this.sessions = (await this.api('GET', `/api/sessions${force ? '?refresh=1' : ''}`)).sessions;
+        const r = await this.api('GET', `/api/sessions${force ? '?refresh=1' : ''}`);
+        Object.assign(this, { sessions: r.sessions, sessDay: r.day });
+        // keep a shown QR code fresh until the number is linked
+        if (this.qr && this.view === 'sessions') {
+          if (r.sessions.find((x) => x.id === this.qr.sid)?.status === 'qr_ready') this.showQr(this.qr.sid, true);
+          else this.qr = null;
+        }
         this.sessionsError = '';
       } catch (e) {
         if (this.authed === false) throw e;
@@ -809,7 +859,7 @@ function app() {
       } finally { this.sessionsLoaded = true; }
     },
     async resetSession(id) {
-      if (await this.act(() => this.api('POST', `/api/sessions/${enc(id)}/reset`), 'Session un-benched')) this.loadSessions(false);
+      if (await this.act(() => this.api('POST', `/api/sessions/${enc(id)}/reset`), 'Sadaa will use this number again')) this.loadSessions(false);
     },
 
     // ---------- opt-outs ----------
@@ -914,17 +964,17 @@ function app() {
     <nav class="nav" aria-label="Main">
       <a href="#/campaigns" x-ref="firstNav" :aria-current="['campaigns','campaign'].includes(view) && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>Campaigns</a>
       <a href="#/inbox" :aria-current="view === 'inbox' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span class="n" :hidden="!inboxNeeds" x-text="num(inboxNeeds)" :aria-label="`${inboxNeeds} need a reply`"></span></a>
-      <a href="#/sessions" :aria-current="view === 'sessions' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Sessions</a>
+      <a href="#/numbers" :aria-current="view === 'sessions' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Numbers</a>
       <a href="#/contacts" :aria-current="view === 'contacts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 0 1 0 8M22 21c0-3-1.5-5.5-4-6.5"/></svg>Contacts</a>
       <a href="#/optouts" :aria-current="view === 'optouts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Opt-outs</a>
     </nav>
-    <section class="health" aria-label="Session health">
-      <span class="eyebrow">Sessions</span>
+    <section class="health" aria-label="Number health">
+      <span class="eyebrow">Numbers</span>
       <span class="muted" :hidden="!(!sessionsLoaded)">Loading…</span>
       <span class="muted" :hidden="!(sessionsLoaded && sessionsError)">Unavailable</span>
       <span class="muted" :hidden="!(sessionsLoaded && !sessionsError && !sessions.length)">None connected</span>
       <template x-for="s in sessions" :key="s.id">
-        <a href="#/sessions"><span class="hdot" :class="health(s)"></span><span dir="auto" x-text="`${s.name || s.id} · ${num(s.sentToday)} today`"></span><span class="sr-only" x-text="sessChip(s)[1]"></span></a>
+        <a href="#/numbers"><span class="hdot" :class="health(s)"></span><span dir="auto" x-text="`${s.name || s.id} · ${num(s.sentToday)} today`"></span><span class="sr-only" x-text="sessChip(s)[1]"></span></a>
       </template>
     </section>
     <button type="button" class="logout" @click="logout">Log out</button>
@@ -1354,7 +1404,7 @@ function app() {
         <fieldset class="main-col stack" :disabled="!editable" @input="edited()" @change="edited()">
           <section class="card" aria-labelledby="h-sess" style="gap:12px">
             <h2 id="h-sess">Send from</h2>
-            <p class="alert" :hidden="!(sessionsError)" x-text="'Sessions unavailable: ' + sessionsError"></p>
+            <p class="alert" :hidden="!(sessionsError)" x-text="'Numbers unavailable: ' + sessionsError"></p>
             <div role="group" aria-labelledby="h-sess" style="display:grid;gap:10px">
               <template x-for="s in sessionChoices" :key="s.id">
                 <label class="opt">
@@ -1421,36 +1471,47 @@ function app() {
     </section>
     </template>
 
-    <!-- Sessions -->
+    <!-- Numbers (OpenWA sessions) -->
     <section class="stack" :hidden="!(view === 'sessions')" aria-labelledby="h-sessions">
       <div class="page-head">
-        <div><h1 id="h-sessions">Sessions</h1><p class="muted">Pair new numbers (QR code) in the OpenWA dashboard; they appear here once connected.</p></div>
+        <div><h1 id="h-sessions">Numbers</h1><p class="muted">Each number is a WhatsApp account linked by QR code in OpenWA. Campaigns spread messages across the ones you pick.</p></div>
         <button type="button" class="push" @click="act(() => loadSessions(true))" :disabled="busy">Refresh</button>
+      </div>
+      <div class="stats" :hidden="!(sessions.length)">
+        <div class="card stat"><span class="l">Ready</span><span class="v" x-text="sessStats.ready"></span><span class="d" x-text="`of ${sessStats.total}` + (sessStats.notes ? `, ${sessStats.notes}` : '')"></span></div>
+        <div class="card stat"><span class="l">Sent today</span><span class="v" x-text="num(sessStats.sentToday)"></span><span class="d" x-text="`Daily limits reset at midnight, ${me?.tz || 'server'} time`"></span></div>
+        <div class="card stat"><span class="l">Replies, last 24 hours</span><span class="v" x-text="num(sessDay?.replied || 0)"></span><span class="d" x-text="sessDay?.sent ? `${pct(sessDay.replied, sessDay.sent)} of ${num(sessDay.sent)} people messaged` : 'No campaign messages in the last 24 hours'"></span></div>
+        <div class="card stat"><span class="l">Opt-outs, last 24 hours</span><span class="v" x-text="num(sessDay?.opted_out || 0)"></span><span class="d" x-text="sessDay?.sent ? `${pct(sessDay.opted_out, sessDay.sent)} of people messaged` : 'Includes STOP replies and ones you added'"></span></div>
       </div>
       <div class="card" :hidden="!(!sessionsLoaded)"><div class="skel" style="width:50%"></div><div class="skel"></div></div>
       <div class="card empty" :hidden="!(sessionsLoaded && !sessions.length && !loadError)">
-        <strong>No sessions found</strong>
-        <p class="muted">Pair a number in the OpenWA dashboard, then press Refresh.</p>
+        <strong>No numbers yet</strong>
+        <p class="muted">Link a number by QR code in the OpenWA dashboard, then press Refresh.</p>
         <button class="primary" type="button" @click="act(() => loadSessions(true))" :disabled="busy">Refresh</button>
       </div>
+      <div class="row" :hidden="!(sessions.length)" style="align-items:baseline"><h2>Your numbers</h2><span class="muted small">Reply and opt-out rates from the last 7 days</span></div>
       <div class="sessions">
         <template x-for="s in sessions" :key="s.id">
           <article class="card" :aria-label="s.name || s.id">
-            <div class="row">
-              <h2 dir="auto" x-text="s.name || s.id"></h2>
+            <div class="row" style="flex-wrap:nowrap;align-items:flex-start">
+              <div style="min-width:0"><h2 dir="auto" x-text="s.name || s.id"></h2><p class="xs muted mono" x-text="s.phone ? phone(s.phone) : 'Not linked yet'"></p></div>
               <span class="chip push" :class="sessChip(s)[0]"><i></i><span x-text="sessChip(s)[1]"></span></span>
             </div>
-            <p class="muted small" dir="auto" :hidden="!(s.phone || s.pushName)" x-text="[phone(s.phone), s.pushName].filter(Boolean).join(' · ')"></p>
-            <p class="alert warn" :hidden="!(s.restriction)" x-text="'Restricted by WhatsApp: ' + s.restriction + ' (skipped by the sender)'"></p>
-            <p class="alert" :hidden="!(s.lastError)" x-text="'Last error: ' + s.lastError"></p>
-            <div class="kv">
-              <div><span class="xs muted">Sent today</span><b class="num" x-text="num(s.sentToday)"></b></div>
-              <div><span class="xs muted">Next send</span><b x-text="s.runtime.busy ? 'Sending now' : s.runtime.nextAt > Date.now() ? hm(s.runtime.nextAt) : 'Any time'"></b></div>
+            <p class="small" :class="(s.restriction || benched(s)) && 'alert warn'" :style="!(s.restriction || benched(s)) && 'color:var(--ink2)'" :hidden="!sessNote(s)" x-text="sessNote(s)"></p>
+            <p class="alert" :hidden="!(s.lastError && s.status !== 'ready')" x-text="'OpenWA says: ' + s.lastError"></p>
+            <div class="qr" :hidden="!(qr?.sid === s.id)">
+              <template x-if="qr?.sid === s.id && qr.svg"><div x-html="qr.svg" role="img" :aria-label="`QR code to link ${s.name || s.id}`"></div></template>
+              <template x-if="qr?.sid === s.id && qr.img"><img :src="qr.img" :alt="`QR code to link ${s.name || s.id}`"></template>
             </div>
-            <p class="small" style="color:var(--warn)" :hidden="!(s.runtime.fails)" x-text="`${s.runtime.fails} consecutive failures`"></p>
-            <div class="alert warn row" :hidden="!(benched(s) || s.runtime.fails)">
-              <span x-text="benched(s) ? 'Benched until ' + hm(s.runtime.benchedUntil) : 'Failures are counting toward a bench.'"></span>
-              <button type="button" class="sm push" @click="resetSession(s.id)" :disabled="busy">Un-bench</button>
+            <div class="kv3" :hidden="!(s.status === 'ready' || s.week.sent)">
+              <div><span>Sent today</span><b x-text="num(s.sentToday)"></b></div>
+              <div><span>Reply rate</span><b x-text="pct(s.week.replied, s.week.sent)"></b></div>
+              <div><span>Opt-outs</span><b x-text="pct(s.week.opted_out, s.week.sent)"></b></div>
+            </div>
+            <div class="row" :hidden="!(benched(s) || s.runtime.fails || s.status === 'qr_ready')">
+              <span class="small" style="color:var(--warn)" :hidden="!(s.runtime.fails && !benched(s))" x-text="s.runtime.fails === 1 ? 'Last send failed' : `${s.runtime.fails} sends failed in a row`"></span>
+              <button type="button" class="sm push" :hidden="!benched(s)" @click="resetSession(s.id)" :disabled="busy">Use it again now</button>
+              <button type="button" class="sm push" :hidden="!(s.status === 'qr_ready')" @click="qr?.sid === s.id ? (qr = null) : showQr(s.id)" x-text="qr?.sid === s.id ? 'Hide QR code' : 'Show QR code'"></button>
             </div>
           </article>
         </template>

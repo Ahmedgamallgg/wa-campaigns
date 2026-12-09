@@ -292,7 +292,7 @@ function setRecipient(id, status, error, countAttempt = false) {
 }
 
 function bench(sid, campaignId, why) {
-  rt(sid).benchedUntil = Date.now() + config.sessionTripMinutes * 60000;
+  Object.assign(rt(sid), { benchedUntil: Date.now() + config.sessionTripMinutes * 60000, benchWhy: why });
   logEvent(campaignId, 'error', `Session ${sid} benched for ${config.sessionTripMinutes} min: ${why}`);
 }
 
@@ -419,7 +419,7 @@ function handleError(c, rec, sid, e, gap) {
     setRecipient(rec.id, 'failed', `${UNKNOWN_OUTCOME} (${msg})`, true);
     logEvent(c.id, 'warn', `${rec.phone} via ${sid}: ${msg}, outcome unknown, not retried`);
     // [UNVERIFIED-OPENWA] ENGINE_PAGE_RELOADING comes from the docs: the browser is restarting, not the number failing
-    if (e.code !== 'ENGINE_PAGE_RELOADING' && ++r.fails >= config.sessionFailureTrip) bench(sid, c.id, `${r.fails} consecutive failures`);
+    if (e.code !== 'ENGINE_PAGE_RELOADING' && ++r.fails >= config.sessionFailureTrip) bench(sid, c.id, `${r.fails} sends failed in a row`);
     return Math.max(gap ?? 0, 30000);
   }
 
@@ -446,6 +446,6 @@ function handleError(c, rec, sid, e, gap) {
   setRecipient(rec.id, failed ? 'failed' : 'pending', msg, true);
   if (e?.code !== 'ENGINE_PAGE_RELOADING') r.fails++;
   logEvent(c.id, 'warn', `${rec.phone} via ${sid}: ${msg}${failed ? ' (giving up)' : ''}`);
-  if (r.fails >= config.sessionFailureTrip) bench(sid, c.id, `${r.fails} consecutive failures`);
+  if (r.fails >= config.sessionFailureTrip) bench(sid, c.id, `${r.fails} sends failed in a row`);
   return Math.max(gap ?? 0, 30000);
 }
