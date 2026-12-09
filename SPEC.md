@@ -77,6 +77,7 @@ wa-campaigns/
 | `WEBHOOK_TOKEN` | — | Enables `POST /webhook/openwa/:token` |
 | `MAX_ATTEMPTS` | 3 | Per recipient, transient errors |
 | `CHECKS_PER_DAY` | 400 | WhatsApp lookups per number per day for the pre-start check |
+| `SEND_TIMEOUT_MS` | 60000 | How long a text send waits for OpenWA (media: 3×). Keep `stop_grace_period` above 3× this |
 | `SESSION_FAILURE_TRIP` | 5 | Consecutive failures before benching a session |
 | `SESSION_TRIP_MINUTES` | 30 | Bench duration |
 | `MAX_UPLOAD_MB` | 64 | |
@@ -121,7 +122,10 @@ Error handling:
 | 429 or `SEND_PACING_LIMITED` | Session `nextAt = now + retryAfterSeconds (default 600)`; recipient → `pending`; attempts not counted |
 | 400 / 413 / 422 | Recipient → `failed` permanently with the message |
 | 401 / 403 / 404 | Retry the recipient later; **bench the session** immediately; force a session refresh |
-| 0 (network/timeout), 409, 5xx | attempts++ (→ `failed` at `MAX_ATTEMPTS`, else `pending`); session `fails++`, `nextAt = now + 30 s`; bench at `SESSION_FAILURE_TRIP` |
+| Timeout, 5xx or `409 IDEMPOTENCY_OUTCOME_UNKNOWN` **from a send** | recipient → `failed` "Outcome unknown"; never retried automatically, because the message may have been delivered. Every send carries `Idempotency-Key: wac-<campaignId>-<recipientId>`, so Retry failed replays instead of sending twice |
+| `409 IDEMPOTENCY_KEY_IN_PROGRESS` | recipient → `pending`, session waits 60 s |
+| 0 (network/timeout), 409, 5xx before the send (lookup) or connection refused | attempts++ (→ `failed` at `MAX_ATTEMPTS`, else `pending`); session `fails++` (not for `ENGINE_PAGE_RELOADING`), `nextAt = now + 30 s`; bench at `SESSION_FAILURE_TRIP` |
+| App killed mid-send | on next start, rows left in `sending` → `failed` "Interrupted"; SIGTERM waits up to 3 × `SEND_TIMEOUT_MS` for sends in flight |
 
 On startup: reset any `sending` → `pending`.
 

@@ -122,3 +122,32 @@ export function mediaTypeFromMime(mime = '') {
 }
 
 export const randInt = (min, max) => Math.floor(min + Math.random() * (max - min + 1));
+
+/** Lowercase, unify Arabic letter forms, drop diacritics, punctuation and emoji, collapse spaces. */
+export function normalizeReply(text) {
+  return String(text ?? '').toLowerCase()
+    .replace(/[ً-ْـ]/g, '') // tashkeel and tatweel
+    .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+
+const POLITE = /\b(please|pls|plz|thanks|thank you|thx|sorry)\b|لو سمحت|من فضلك|شكرا|لو سمحتي|معلش|يا ريت|ياريت/g;
+// whole-message phrases only, after normalizeReply and dropping polite words, so "مش عايز اللون ده" is not an opt-out
+const STOP_PHRASES = new Set([
+  'stop', 'stop it', 'stop messages', 'stop messaging', 'stop sending', 'stop texting', 'stop messaging me', 'stop sending me messages',
+  'unsubscribe', 'unsubscribe me', 'cancel', 'opt out', 'optout', 'remove me', 'remove my number', 'dont message me', 'do not message me',
+  'ستوب', 'الغاء', 'الغاء الاشتراك', 'الغي الاشتراك', 'ايقاف', 'وقف', 'توقف', 'توقفوا', 'بطل', 'بطلوا', 'كفايه', 'كفايه رسايل',
+  'مش عايز رسايل', 'مش عايزه رسايل', 'مش عاوز رسايل', 'مش عايز رسائل', 'مش عايزه رسائل', 'مش عايز رسايل تاني', 'مش عايزه رسايل تاني',
+  'متبعتليش', 'متبعتليش تاني', 'متبعتش تاني', 'ماتبعتليش تاني', 'لا ترسل', 'لا ترسلوا', 'لا ترسل لي', 'ارجو عدم الارسال', 'ارجو عدم ارسال رسائل',
+  'شيلني', 'شيل رقمي', 'امسح رقمي', 'احذف رقمي', 'امسحوا رقمي', 'احذفوا رقمي', 'الغوا الاشتراك',
+]);
+const JOIN_PHRASES = new Set(['اشترك', 'اشتراك', 'عايز اشترك', 'join', 'subscribe', 'start']);
+
+/** 'stop', 'join' or '' for a customer's reply. */
+export function replyIntent(text) {
+  const t = normalizeReply(text).replace(POLITE, ' ').replace(/\s+/g, ' ').trim();
+  if (STOP_PHRASES.has(t)) return 'stop';
+  if (JOIN_PHRASES.has(t)) return 'join';
+  return '';
+}

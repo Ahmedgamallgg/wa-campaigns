@@ -71,3 +71,21 @@ test('mediaTypeFromMime', () => {
   assert.equal(mediaTypeFromMime('image/png'), 'image');
   assert.equal(mediaTypeFromMime('application/pdf'), 'document');
 });
+
+import { replyIntent } from '../src/utils.js';
+
+test('replyIntent catches opt-outs in English and Egyptian Arabic', () => {
+  for (const t of ['STOP', 'stop please', 'Stop!!', 'please stop', 'Unsubscribe', 'إلغاء', 'الغاء الاشتراك', 'ستوب 🙏', 'مش عايز رسايل تاني لو سمحت',
+    'متبعتليش تاني', 'احذف رقمي من فضلك', 'كفاية', 'توقّف'])
+    assert.equal(replyIntent(t), 'stop', t);
+});
+
+test('replyIntent ignores ordinary replies that contain stop words', () => {
+  for (const t of ['مش عايز اللون ده', 'stop by tomorrow?', 'cancel my order please send a new one', 'الغاء الطلب', 'بكام؟', '', 'لا'])
+    assert.equal(replyIntent(t), '', t);
+});
+
+test('replyIntent recognises the join word', () => {
+  assert.equal(replyIntent('اشترك'), 'join');
+  assert.equal(replyIntent('أشترك.'), 'join');
+});

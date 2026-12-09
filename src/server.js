@@ -10,9 +10,9 @@ import { readSheet } from 'read-excel-file/node';
 import { config, configWarnings } from './config.js';
 import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
-import { renderMessage, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
+import { replyIntent, renderMessage, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
-import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker } from './worker.js';
+import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MEDIA_DIR = path.join(config.dataDir, 'media');
@@ -20,9 +20,7 @@ const DAY_MS = 86400000;
 const PAGE_SIZE = 50;
 const RECIPIENT_STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out'];
 const PHONE_ALIASES = ['phone', 'number', 'mobile', 'whatsapp', 'tel', 'رقم', 'الرقم', 'موبايل', 'هاتف'];
-const STOP_RE = /^(stop|unsubscribe|cancel|الغاء|إلغاء|ايقاف|توقف)$/i;
 const JOIN_WORD = 'اشترك';
-const JOIN_RE = /^(اشترك|اشتراك|join|subscribe)$/i;
 const NAME_KEYS = /^(name|full ?name|first ?name|customer|client|الاسم|اسم|اسم العميل)$/i;
 
 const app = express();
@@ -170,16 +168,57 @@ function parsePasted(text) {
 
 // ---------- public routes ----------
 
-app.get('/healthz', (req, res) => res.json({ ok: true }));
-app.use(express.json({ limit: '10mb' }));
-
-app.post('/webhook/openwa/:token', (req, res) => {
-  if (!config.webhookToken || !safeEqual(req.params.token, config.webhookToken)) return res.status(404).json({ error: 'Not found' });
-  res.json({ ok: true });
-  try { handleWebhook(req.body); } catch (e) { console.error('Webhook handling failed:', e.message); }
+// the page can't be framed (clickjacking) and responses aren't sniffed into another type
+app.use((req, res, next) => {
+  res.set({ 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' });
+  next();
 });
 
-function handleWebhook(body) {
+/**
+ * Block cross-site requests that change things: the login cookie is SameSite=Lax, which still lets a
+ * sibling subdomain POST with it. Browsers send Sec-Fetch-Site or Origin; tools like curl send neither and pass.
+ */
+export function crossSite(req) {
+  const site = req.get('sec-fetch-site');
+  if (site) return site !== 'same-origin' && site !== 'none';
+  const origin = req.get('origin');
+  if (!origin) return false;
+  try { return new URL(origin).host !== req.get('host'); } catch { return true; }
+}
+app.use('/api', (req, res, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && crossSite(req)) return res.status(403).json({ error: 'Cross-site request blocked' });
+  next();
+});
+
+app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+// small bodies for anyone who isn't logged in; the 10 MB parser runs only after the token or login check
+const smallJson = express.json({ limit: '100kb' });
+const bigJson = express.json({ limit: '10mb' });
+
+const webhookAuth = (req, res, next) => (config.webhookToken && safeEqual(req.params.token, config.webhookToken) ? next() : res.status(404).json({ error: 'Not found' }));
+app.post('/webhook/openwa/:token', webhookAuth, bigJson, (req, res) => {
+  res.json({ ok: true });
+  handleWebhook(req.body).catch((e) => console.error('Webhook handling failed:', e.message));
+});
+
+/** Phone digits for a webhook sender, or null. @lid senders need senderPhone or a lookup in OpenWA. */
+async function senderPhone(sender, m, sessionId) {
+  const [user, domain = 'c.us'] = sender.split('@');
+  let digits = domain === 'c.us' || domain === 's.whatsapp.net' ? user.split(':')[0] : null;
+  // [UNVERIFIED-OPENWA] field names from the docs; capture a real message.received before go-live
+  digits ??= [m.senderPhone, m.sender?.phone, m.sender?.phoneNumber].find((v) => typeof v === 'string' || typeof v === 'number');
+  if (!digits && domain === 'lid' && sessionId) {
+    try {
+      const r = await openwa.phoneForLid(sessionId, sender);
+      digits = [r?.phone, r?.phoneNumber, r?.number, typeof r === 'string' ? r : null].find(Boolean);
+    } catch (e) { logEvent(null, 'warn', `Could not look up ${sender.slice(0, 100)}: ${e.message}`); }
+  }
+  const phone = String(digits ?? '').replace(/\D/g, '');
+  return phone.length >= 8 && phone.length <= 15 ? phone : null;
+}
+
+async function handleWebhook(body) {
   if (!body || typeof body !== 'object') return;
   const event = String(body.event ?? body.type ?? '');
   if (event && event !== 'message.received' && event !== 'message') return;
@@ -187,20 +226,22 @@ function handleWebhook(body) {
   if (m.fromMe === true || m.fromMe === 'true' || m.id?.fromMe === true) return;
   if (m.isGroup === true || m.isGroupMsg === true) return;
   const text = [m.body, m.text, m.content].find((v) => typeof v === 'string');
-  const word = text?.trim().replace(/[.!?؟\s]+$/, '') ?? '';
-  const join = JOIN_RE.test(word);
-  if (!join && !STOP_RE.test(word)) return;
+  const intent = replyIntent(text);
+  if (!intent) return;
+  const join = intent === 'join';
   const ids = [m.from, m.chatId, m.author].filter((v) => typeof v === 'string');
   if (ids.some((v) => v.endsWith('@g.us'))) return;
   const sender = ids[0];
   if (!sender) return;
-  const [user, domain = 'c.us'] = sender.split('@');
-  // @lid and other ids are not phone numbers; can't map them to a recipient
-  if (domain !== 'c.us' && domain !== 's.whatsapp.net') { logEvent(null, 'warn', `${join ? 'Join' : 'STOP'} message from unmappable id ${sender.slice(0, 100)}`); return; }
-  const phone = user.split(':')[0].replace(/\D/g, '');
-  if (phone.length < 8 || phone.length > 15) return;
+  const name = String(m.pushName ?? m.notifyName ?? m.sender?.pushName ?? '').slice(0, 200);
+  const phone = await senderPhone(sender, m, body.sessionId ?? body.session ?? m.sessionId);
+  if (!phone) {
+    // never drop an opt-out silently: keep it for a person to handle on the Opt-outs page
+    db.prepare('INSERT INTO unmapped_replies (sender, intent, text, name) VALUES (?, ?, ?, ?)').run(sender.slice(0, 200), intent, text.slice(0, 500), name);
+    logEvent(null, 'warn', `${join ? 'Join' : 'STOP'} message from ${sender.slice(0, 100)} needs a manual check: no phone number`);
+    return;
+  }
   if (join) {
-    const name = String(m.pushName ?? m.notifyName ?? m.sender?.pushName ?? '').slice(0, 200);
     // they asked to hear from you, so an earlier opt-out no longer applies
     tx(() => {
       db.prepare(`INSERT INTO contacts (phone, name, source, consent) VALUES (?, ?, 'join link', 'join link')
@@ -222,7 +263,7 @@ app.use(cookieParser(config.sessionSecret));
 const failures = new Map(); // ip -> { count, first }
 const LOCK_MS = 10 * 60 * 1000;
 
-app.post('/api/login', (req, res) => {
+app.post('/api/login', smallJson, (req, res) => {
   if (!config.adminPassword) throw fail(503, 'Login disabled: ADMIN_PASSWORD is not set');
   const now = Date.now();
   if (failures.size > 10000) for (const [ip, f] of failures) if (now - f.first > LOCK_MS) failures.delete(ip);
@@ -244,6 +285,7 @@ app.use('/api', (req, res, next) => {
   if (!m || Date.now() - Number(m[1]) > 30 * DAY_MS) return res.status(401).json({ error: 'Not logged in' });
   next();
 });
+app.use('/api', bigJson);
 
 app.post('/api/logout', (req, res) => {
   res.clearCookie('wa_auth', { httpOnly: true, sameSite: 'lax', secure: req.secure });
@@ -598,30 +640,47 @@ app.post('/api/campaigns/:id/test', h(async (req, res) => {
   const phone = normalizePhone(str(req.body?.phone, 'phone', 40, { required: true }));
   if (!phone) throw fail(400, 'Invalid phone number');
   if (!c.message.trim() && !c.media_path) throw fail(400, 'Add a message or an attachment first');
-  const selected = parseJson(c.session_ids, []);
-  const sessions = await getSessions();
-  const sid = selected.find((id) => sessions.some((s) => s.id === id && s.status === 'ready'));
-  if (!sid) throw fail(409, 'No selected session is ready');
-  let chatId = `${phone}@c.us`;
+  if (db.prepare('SELECT 1 FROM optouts WHERE phone = ?').get(phone)) throw fail(409, 'This number has opted out, so Sadaa won\'t message it');
+  // same rules as campaign sending: pacing, daily limit, benched and restricted numbers
+  const { sid, error } = await reserveSession(parseJson(c.session_ids, []), c.daily_cap);
+  if (!sid) throw fail(409, error);
+  let sent = false;
   try {
-    const r = await openwa.checkNumber(sid, phone);
-    if (typeof r?.whatsappId === 'string' && r.whatsappId.endsWith('@c.us')) chatId = r.whatsappId;
-  } catch { /* test send goes out anyway */ }
-  const v = pickVariant(c, crypto.randomInt(1e9));
-  const text = renderMessage(v.message, {});
-  const media = await loadMedia(c, v.mediaIndex);
-  const r = media
-    ? await openwa.sendMedia(sid, media.type, { chatId, base64: media.base64, mimetype: media.mimetype, filename: media.filename, caption: text })
-    : await openwa.sendText(sid, chatId, text);
-  logEvent(c.id, 'info', `Test message sent to ${phone} via ${sid}`);
-  res.json({ ok: true, messageId: r?.messageId ?? r?.id ?? null, text });
+    let chatId = `${phone}@c.us`;
+    try {
+      const r = await openwa.checkNumber(sid, phone);
+      if (r && !r.exists) throw fail(400, 'This number is not on WhatsApp');
+      if (typeof r?.whatsappId === 'string' && r.whatsappId.endsWith('@c.us')) chatId = r.whatsappId;
+    } catch (e) { if (e.status === 400) throw e; /* a failed lookup doesn't block the test */ }
+    const v = pickVariant(c, crypto.randomInt(1e9));
+    const text = renderMessage(v.message, {});
+    const media = await loadMedia(c, v.mediaIndex);
+    const key = `wac-test-${crypto.randomUUID()}`;
+    const r = media
+      ? await openwa.sendMedia(sid, media.type, { chatId, base64: media.base64, mimetype: media.mimetype, filename: media.filename, caption: text }, key)
+      : await openwa.sendText(sid, chatId, text, key);
+    sent = true;
+    tx(() => countSend(sid));
+    logEvent(c.id, 'info', `Test message sent to ${phone} via ${sid}`);
+    res.json({ ok: true, messageId: r?.messageId ?? r?.id ?? null, text });
+  } finally {
+    releaseSession(sid, sent ? Math.max(5, c.min_delay) * 1000 : 5000);
+  }
 }));
 
 // ---------- opt-outs ----------
 
 app.get('/api/optouts', (req, res) => {
-  res.json({ optouts: db.prepare(`SELECT o.phone, o.reason, o.created_at, k.name FROM optouts o
-    LEFT JOIN contacts k ON k.phone = o.phone ORDER BY o.created_at DESC`).all() });
+  res.json({
+    optouts: db.prepare(`SELECT o.phone, o.reason, o.created_at, k.name FROM optouts o
+      LEFT JOIN contacts k ON k.phone = o.phone ORDER BY o.created_at DESC`).all(),
+    unmapped: db.prepare('SELECT id, sender, intent, text, name, created_at FROM unmapped_replies ORDER BY id DESC LIMIT 200').all(),
+  });
+});
+
+app.delete('/api/optouts/unmapped/:id', (req, res) => {
+  db.prepare('DELETE FROM unmapped_replies WHERE id = ?').run(int(req.params.id, 'id', 1));
+  res.json({ ok: true });
 });
 
 // ---------- contacts ----------
@@ -684,10 +743,27 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: err.message || 'Internal error' });
 });
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   console.log(`WA Campaigns listening on :${config.port}`);
   for (const w of configWarnings()) console.warn(`Config warning: ${w}`);
   startWorker();
 });
+
+// On redeploy Docker sends SIGTERM: stop taking new sends, let the ones in flight finish, then exit.
+// The wait covers the longest media send; docker compose's stop_grace_period must be longer.
+let stopping = false;
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, async () => {
+    if (stopping) return;
+    stopping = true;
+    console.log(`${sig}: finishing sends in progress`);
+    stopWorker();
+    server.close();
+    const idle = await waitIdle(config.sendTimeoutMs * 3 + 10000);
+    if (!idle) console.warn('Shutdown: sends still in progress, they will be marked interrupted on next start');
+    try { db.close(); } catch { /* already closed */ }
+    process.exit(0);
+  });
+}
 
 export default app;

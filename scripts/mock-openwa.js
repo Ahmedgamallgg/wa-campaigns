@@ -11,7 +11,9 @@ const cfg = {
   failRate: num(env.MOCK_FAIL_RATE, 0.05),
   rate429: num(env.MOCK_429_RATE, 0.03),
   failSession: env.MOCK_FAIL_SESSION || null,
+  delayMs: num(env.MOCK_DELAY_MS, 0), // answer sends this late (the send still happens), to test timeouts
 };
+const replies = new Map(); // Idempotency-Key -> stored response, like OpenWA's replay
 
 const sessions = ['s1', 's2'].map((id, i) => ({
   id,
@@ -47,6 +49,7 @@ async function handle(req, res) {
     if (b.failRate !== undefined) cfg.failRate = Number(b.failRate) || 0;
     if (b.rate429 !== undefined) cfg.rate429 = Number(b.rate429) || 0;
     if (b.failSession !== undefined) cfg.failSession = b.failSession || null;
+    if (b.delayMs !== undefined) cfg.delayMs = Number(b.delayMs) || 0;
     return send(res, 200, cfg);
   }
 
@@ -78,9 +81,17 @@ async function handle(req, res) {
     if (r < cfg.rate429 + cfg.failRate) return send(res, 500, { statusCode: 500, message: 'Mock: random failure' });
     if (!body.chatId) return send(res, 400, { statusCode: 400, message: 'chatId is required' });
     const type = sendRoute[1];
+    const key = req.headers['idempotency-key'];
+    if (key && replies.has(key)) {
+      res.setHeader('Idempotent-Replayed', 'true');
+      return send(res, 201, replies.get(key));
+    }
     const ts = Date.now();
-    sent.push({ session: id, type, chatId: body.chatId, ...(type === 'text' ? { text: body.text } : { caption: body.caption }), ts });
-    return send(res, 201, { messageId: `mock_${ts}_${sent.length}`, timestamp: Math.floor(ts / 1000) });
+    sent.push({ session: id, type, chatId: body.chatId, key, ...(type === 'text' ? { text: body.text } : { caption: body.caption }), ts });
+    const out = { messageId: `mock_${ts}_${sent.length}`, timestamp: Math.floor(ts / 1000) };
+    if (key) replies.set(key, out);
+    if (cfg.delayMs) await new Promise((r) => setTimeout(r, cfg.delayMs));
+    return send(res, 201, out);
   }
 
   send(res, 404, { statusCode: 404, message: 'Not found' });

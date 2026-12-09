@@ -15,6 +15,8 @@ export const config = {
   defaultCountry: isSupportedCountry((env.DEFAULT_COUNTRY || '').trim().toUpperCase()) ? env.DEFAULT_COUNTRY.trim().toUpperCase() : 'EG',
   webhookToken: env.WEBHOOK_TOKEN || '',
   maxAttempts: int(env.MAX_ATTEMPTS, 3),
+  // text sends wait this long for OpenWA; media sends wait three times as long
+  sendTimeoutMs: int(env.SEND_TIMEOUT_MS, 60000),
   // WhatsApp lookups per number per day for the pre-start check; a big list is spread over days
   checksPerDay: int(env.CHECKS_PER_DAY, 400),
   sessionFailureTrip: int(env.SESSION_FAILURE_TRIP, 5),

@@ -276,7 +276,7 @@ function app() {
     authed: null, password: '', loginError: '', me: null,
     view: 'campaigns', id: null, tab: 'message', navOpen: false, menuOpen: false,
     toasts: [], busy: false, loadError: '',
-    campaigns: null, sessions: [], sessionsLoaded: false, sessionsError: '', optouts: null, optText: '', optReason: '',
+    campaigns: null, sessions: [], sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], optText: '', optReason: '',
     contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null,
     refreshing: false, previewFor: '',
     campaign: null, recipients: [], page: 1, pages: 1, filteredTotal: 0, events: [], columns: [],
@@ -356,7 +356,7 @@ function app() {
         const jobs = [this.loadSessions(false)]; // every view: the sidebar shows session health
         if (this.view === 'campaigns') jobs.push(this.api('GET', '/api/campaigns').then((r) => { this.campaigns = r.campaigns; }));
         else if (this.view === 'campaign') jobs.push(this.loadCampaign());
-        else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; }));
+        else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; this.unmapped = r.unmapped || []; }));
         else if (this.view === 'contacts') jobs.push(this.loadContacts());
         await Promise.all(jobs);
         this.loadError = '';
@@ -692,6 +692,9 @@ function app() {
     async makeJoinLink() {
       const r = await this.act(() => this.api('GET', `/api/join-link?phone=${enc(this.joinPhone)}`));
       if (r) this.join = r;
+    },
+    async dismissUnmapped(id) {
+      if (await this.act(() => this.api('DELETE', `/api/optouts/unmapped/${id}`))) this.refresh(false);
     },
     async addOptouts() {
       if (!this.optText.trim()) return;
@@ -1214,6 +1217,24 @@ function app() {
     <!-- Opt-outs -->
     <section class="stack" :hidden="!(view === 'optouts')" aria-labelledby="h-optouts">
       <div class="page-head"><div><h1 id="h-optouts">Opt-outs</h1><p class="muted">These numbers are never messaged. STOP replies are added automatically when the webhook is set up.</p></div></div>
+      <section class="card" aria-labelledby="h-unmapped" :hidden="!(unmapped.length)">
+        <h2 id="h-unmapped" x-text="unmapped.length === 1 ? '1 reply needs a manual check' : `${num(unmapped.length)} replies need a manual check`"></h2>
+        <p class="small muted" style="margin:0">WhatsApp hid these senders' numbers, so Sadaa couldn't opt them out by itself. Find the chat in WhatsApp, add the number on the left, then press Done.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">From</th><th scope="col">Message</th><th scope="col">Wants</th><th scope="col">Received</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+            <tbody>
+              <template x-for="u in unmapped" :key="u.id">
+                <tr><td><span dir="auto" x-text="u.name || 'No name'"></span> <span class="xs muted" dir="ltr" x-text="u.sender"></span></td>
+                  <td><span dir="auto" x-text="u.text"></span></td>
+                  <td x-text="u.intent === 'stop' ? 'To stop' : 'To join'"></td>
+                  <td class="muted" style="white-space:nowrap" x-text="fmt(u.created_at)"></td>
+                  <td class="t-end"><button type="button" class="sm" @click="dismissUnmapped(u.id)" :disabled="busy">Done</button></td></tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
       <div class="split">
         <form class="card main-col" style="flex:1 1 300px" @submit.prevent="addOptouts()">
           <h2>Block numbers</h2>

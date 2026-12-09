@@ -11,6 +11,9 @@ services:
     volumes:
       - wa_data:/app/data # named volume, so Dokploy volume backups work
     restart: unless-stopped
+    # tini as PID 1 forwards SIGTERM; the app then waits up to ~190 s for a media send to finish
+    init: true
+    stop_grace_period: 200s
 
 volumes:
   wa_data:

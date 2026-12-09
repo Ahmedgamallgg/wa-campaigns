@@ -90,8 +90,12 @@ export function clearMediaCache(p) {
   else mediaCache.clear();
 }
 
+export const INTERRUPTED = 'Interrupted while sending: it may have been delivered. Check the chat before using Retry failed';
+
 export function startWorker() {
-  db.prepare("UPDATE recipients SET status = 'pending' WHERE status = 'sending'").run();
+  // rows left in 'sending' mean the app died mid-send; resending could duplicate, so a person decides
+  const { changes } = db.prepare("UPDATE recipients SET status = 'failed', error = ?, attempts = attempts + 1 WHERE status = 'sending'").run(INTERRUPTED);
+  if (changes) logEvent(null, 'warn', `${changes} sends were interrupted by a restart and marked failed`);
   if (timer) return;
   // pacing lives in memory; restore it from each session's last send so a restart can't break the delay floor
   for (const s of db.prepare(`SELECT r.session_id AS id, MAX(r.sent_at) AS last, c.min_delay FROM recipients r
@@ -117,6 +121,43 @@ export function startWorker() {
 export function stopWorker() {
   clearInterval(timer);
   timer = null;
+}
+
+/**
+ * Take a sender for a one-off send (test message) under the same rules as the campaign loop:
+ * ready, not restricted or benched, not mid-send, its wait has passed, under the daily limit.
+ * Returns { sid } or { error } saying why none is free. Call releaseSession(sid, gapMs) after.
+ */
+export async function reserveSession(ids, dailyCap) {
+  const byId = new Map((await getSessions()).map((s) => [s.id, s]));
+  const now = Date.now();
+  let soonest = null;
+  for (const id of ids) {
+    const s = byId.get(id);
+    const r = rt(id);
+    if (!s || s.status !== 'ready' || s.restriction || (r.benchedUntil && r.benchedUntil > now) || todayCount(id) >= dailyCap) continue;
+    if (r.busy || (r.nextAt ?? 0) > now) { soonest = Math.min(soonest ?? Infinity, r.busy ? now + 5000 : r.nextAt); continue; }
+    r.busy = true;
+    return { sid: id };
+  }
+  return { error: soonest ? `Your numbers are pacing between messages. Try again at ${new Date(soonest).toLocaleTimeString('en-GB', { timeZone: config.tz })}`
+    : 'None of the selected numbers can send right now: not connected, restricted, resting or at today\'s limit' };
+}
+
+export function releaseSession(sid, gapMs) {
+  const r = rt(sid);
+  r.busy = false;
+  r.nextAt = Math.max(r.nextAt ?? 0, Date.now() + gapMs);
+}
+
+/** Resolves once no send or check is in flight, or after maxMs. Returns true if idle. */
+export async function waitIdle(maxMs) {
+  const end = Date.now() + maxMs;
+  while ([...runtime.values()].some((r) => r.busy)) {
+    if (Date.now() > end) return false;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return true;
 }
 
 const inFuture = (iso, now) => !!iso && Date.parse(iso) > now;
@@ -212,8 +253,7 @@ async function checkOne(c, rec, sid) {
     tx(() => {
       saveCheck(rec.phone, !!res?.exists, typeof res?.whatsappId === 'string' ? res.whatsappId : null);
       if (!res?.exists) db.prepare("UPDATE recipients SET status = 'invalid', error = 'Not on WhatsApp' WHERE id = ? AND status = 'pending'").run(rec.id);
-      db.prepare(`INSERT INTO session_daily (session_id, day, count) VALUES (?, ?, 1)
-        ON CONFLICT(session_id, day) DO UPDATE SET count = count + 1`).run(checkKey(sid), localNow().day);
+      countSend(checkKey(sid));
     });
     r.fails = 0;
   } catch (e) {
@@ -315,15 +355,22 @@ async function processOne(c, rec, sid) {
       gap = null;
       return;
     }
-    const res = media
-      ? await openwa.sendMedia(sid, media.type, { chatId, base64: media.base64, mimetype: media.mimetype, filename: media.filename, caption: text })
-      : await openwa.sendText(sid, chatId, text);
+    // same key on every retry of this recipient, so OpenWA replays a send that already went out
+    const key = `wac-${c.id}-${rec.id}`;
+    let res;
+    try {
+      res = media
+        ? await openwa.sendMedia(sid, media.type, { chatId, base64: media.base64, mimetype: media.mimetype, filename: media.filename, caption: text }, key)
+        : await openwa.sendText(sid, chatId, text, key);
+    } catch (e) {
+      e.duringSend = true;
+      throw e;
+    }
 
     tx(() => {
       db.prepare("UPDATE recipients SET status = 'sent', message_id = ?, sent_at = ?, error = NULL WHERE id = ?")
         .run(res?.messageId ?? res?.id ?? null, new Date().toISOString(), rec.id);
-      db.prepare(`INSERT INTO session_daily (session_id, day, count) VALUES (?, ?, 1)
-        ON CONFLICT(session_id, day) DO UPDATE SET count = count + 1`).run(sid, localNow().day);
+      countSend(sid);
     });
     r.fails = 0;
 
@@ -347,11 +394,34 @@ async function processOne(c, rec, sid) {
   }
 }
 
+export const UNKNOWN_OUTCOME = 'Outcome unknown: it may have been delivered. Check the chat before using Retry failed';
+
+/** Count one message toward a sender's daily limit. Call inside tx. */
+export function countSend(sid) {
+  db.prepare(`INSERT INTO session_daily (session_id, day, count) VALUES (?, ?, 1)
+    ON CONFLICT(session_id, day) DO UPDATE SET count = count + 1`).run(sid, localNow().day);
+}
+
 /** Applies the error matrix; returns the session gap in ms. */
 function handleError(c, rec, sid, e, gap) {
   const status = e instanceof OpenWAError ? e.status : 0;
   const msg = e?.message || String(e);
   const r = rt(sid);
+
+  if (e?.code === 'IDEMPOTENCY_KEY_IN_PROGRESS') {
+    // OpenWA is still working on the first attempt with this key; ask again later
+    setRecipient(rec.id, 'pending', msg);
+    return Math.max(gap ?? 0, 60000);
+  }
+  // A send that timed out or failed on OpenWA's side may already be on the customer's phone.
+  // Sending again risks a duplicate, so stop and let a person decide. Errors before the send can retry.
+  if (e?.duringSend && !e.notSent && (status === 0 || status >= 500 || e.code === 'IDEMPOTENCY_OUTCOME_UNKNOWN')) {
+    setRecipient(rec.id, 'failed', `${UNKNOWN_OUTCOME} (${msg})`, true);
+    logEvent(c.id, 'warn', `${rec.phone} via ${sid}: ${msg}, outcome unknown, not retried`);
+    // [UNVERIFIED-OPENWA] ENGINE_PAGE_RELOADING comes from the docs: the browser is restarting, not the number failing
+    if (e.code !== 'ENGINE_PAGE_RELOADING' && ++r.fails >= config.sessionFailureTrip) bench(sid, c.id, `${r.fails} consecutive failures`);
+    return Math.max(gap ?? 0, 30000);
+  }
 
   if (status === 429 || e?.code === 'SEND_PACING_LIMITED') {
     const wait = Number(e.retryAfterSeconds) > 0 ? Number(e.retryAfterSeconds) : 600;
@@ -374,7 +444,7 @@ function handleError(c, rec, sid, e, gap) {
   // network/timeout, 409, 5xx and anything unexpected
   const failed = rec.attempts + 1 >= config.maxAttempts;
   setRecipient(rec.id, failed ? 'failed' : 'pending', msg, true);
-  r.fails++;
+  if (e?.code !== 'ENGINE_PAGE_RELOADING') r.fails++;
   logEvent(c.id, 'warn', `${rec.phone} via ${sid}: ${msg}${failed ? ' (giving up)' : ''}`);
   if (r.fails >= config.sessionFailureTrip) bench(sid, c.id, `${r.fails} consecutive failures`);
   return Math.max(gap ?? 0, 30000);

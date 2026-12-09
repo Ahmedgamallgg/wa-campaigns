@@ -50,7 +50,9 @@ Also: WhatsApp has been testing a monthly cap on messages that get no reply (Tec
 
 ## 2. Must-fix before deploy
 
-**Blocks deploy** (these cause duplicate messages to customers, lost opt-outs, or easy DoS):
+**Blocks deploy** (F1-F4 cause duplicates, lost opt-outs or easy DoS; F5-F6 are cheap hardening done in the same pass):
+
+> Status 2026-12-09: F1-F6 built and checked against the mock gateway (`scripts/mock-openwa.js` now replays `Idempotency-Key` and can delay replies). The OpenWA-side behaviour marked **[UNVERIFIED-OPENWA]** (idempotent replay, `@lid` lookup, `senderPhone`, `ENGINE_PAGE_RELOADING`) still needs one check against the real gateway before go-live.
 
 | # | What | Why | Size | Files | Verify |
 |---|---|---|---|---|---|
