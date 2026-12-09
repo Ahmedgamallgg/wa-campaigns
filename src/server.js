@@ -636,6 +636,49 @@ app.get('/api/sessions/:sid/qr', h(async (req, res) => {
   res.json({ svg: qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true }) });
 }));
 
+/** Campaigns that still send from this number, so the owner knows what removing it changes. */
+function campaignsUsing(sid) {
+  return db.prepare("SELECT id, name, status, session_ids FROM campaigns WHERE status IN ('draft', 'running', 'paused') ORDER BY id").all()
+    .map((c) => ({ ...c, ids: JSON.parse(c.session_ids || '[]') }))
+    .filter((c) => c.ids.includes(sid))
+    .map((c) => ({ id: c.id, name: c.name, status: c.status, others: c.ids.length - 1 }));
+}
+
+app.get('/api/sessions/:sid/usage', (req, res) => res.json({ campaigns: campaignsUsing(str(req.params.sid, 'session id', 200)) }));
+
+/**
+ * Removes a number: unlinks it from the phone, deletes it in OpenWA, and takes it out of campaigns.
+ * A running campaign left with no number is paused, so it never waits silently.
+ */
+app.delete('/api/sessions/:sid', h(async (req, res) => {
+  const sid = str(req.params.sid, 'session id', 200);
+  if (!(await getSessions(true)).some((s) => s.id === sid)) throw fail(404, 'That number is not in OpenWA any more');
+  let unlinked = true;
+  try { await openwa.logoutSession(sid); } catch (e) {
+    // 400 not started / 409 nothing linked: nothing to unlink. Anything else: still delete, but say so.
+    if (![400, 409].includes(e.status)) { unlinked = false; console.warn(`Logout ${sid}: ${e.message}`); }
+  }
+  try { await openwa.deleteSession(sid); } catch (e) {
+    if (e.status !== 404) throw fail(502, `OpenWA did not delete the number (${e.message}). Try again`);
+  }
+  const affected = campaignsUsing(sid);
+  const paused = [];
+  tx(() => {
+    for (const c of affected) {
+      const ids = JSON.parse(db.prepare('SELECT session_ids FROM campaigns WHERE id = ?').get(c.id).session_ids).filter((x) => x !== sid);
+      db.prepare('UPDATE campaigns SET session_ids = ? WHERE id = ?').run(JSON.stringify(ids), c.id);
+      if (!ids.length && c.status === 'running') {
+        db.prepare("UPDATE campaigns SET status = 'paused' WHERE id = ?").run(c.id);
+        paused.push(c.name);
+        logEvent(c.id, 'warn', 'Paused: its only number was removed. Pick another number to continue');
+      } else logEvent(c.id, 'info', 'A number was removed from this campaign');
+    }
+  });
+  logEvent(null, 'info', `Number ${sid} removed${unlinked ? '' : ' (OpenWA could not confirm it was unlinked from the phone)'}`);
+  await getSessions(true);
+  res.json({ ok: true, unlinked, paused });
+}));
+
 app.post('/api/sessions/:sid/reset', (req, res) => {
   resetSession(str(req.params.sid, 'session id', 200));
   res.json({ ok: true });

@@ -81,6 +81,7 @@
   button.primary:hover:not(:disabled) { background: var(--accent-h); border-color: var(--accent-h); color: var(--accent-fg); }
   button.danger { color: var(--danger); border-color: var(--danger-line); }
   button.ghost, button.ghost:hover:not(:disabled) { border-color: transparent; background: none; color: var(--ink2); padding: 0 10px; }
+  button.ghost.danger, button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
   button.sm, .btn.sm { min-height: 32px; padding: 0 12px; font-size: 13px; }
   button:disabled { cursor: not-allowed; opacity: .55; }
   button.primary:disabled { background: var(--disabled); border-color: var(--disabled); color: var(--disabled-fg); opacity: 1; }
@@ -404,6 +405,7 @@
   button.gpt svg { flex: none; }
   .login-wait { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 10px; background: var(--raised); }
   details summary { cursor: pointer; color: var(--ink2); }
+  .card-foot { margin-top: auto; padding-top: 4px; }
   .promise { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
   .promise li { display: flex; gap: 10px; font-size: 13px; color: var(--ink2); }
   .promise svg { flex: none; margin-top: 2px; color: var(--ok-ink); }
@@ -1260,6 +1262,20 @@ function app() {
         this.sessionsError = e.message;
         if (this.view === 'sessions') throw e;
       } finally { this.sessionsLoaded = true; }
+    },
+    async removeSession(s) {
+      const name = s.name || s.id;
+      let using = [];
+      try { ({ campaigns: using } = await this.api('GET', `/api/sessions/${enc(s.id)}/usage`)); } catch (e) { this.toast(e.message, 'error'); return; }
+      const lines = using.map((c) => `• ${c.name}: ${c.others ? 'keeps sending from its other numbers' : c.status === 'running' ? 'will pause, it has no other number' : 'will need another number'}`);
+      const msg = `Remove ${name}?\n\nIt is unlinked from WhatsApp on the phone and deleted from OpenWA. To use it again you link it with a new QR code. Messages, replies and opt-outs stay in Sadaa.`
+        + (lines.length ? `\n\nCampaigns using it:\n${lines.join('\n')}` : '');
+      if (!confirm(msg)) return;
+      const r = await this.act(() => this.api('DELETE', `/api/sessions/${enc(s.id)}`));
+      if (!r) return;
+      this.toast(r.paused.length ? `${name} removed. Paused ${r.paused.join(', ')}: pick another number to continue` : `${name} removed`);
+      if (!r.unlinked) this.toast('OpenWA could not confirm the phone was unlinked. Check WhatsApp → Linked devices on the phone', 'error');
+      this.loadSessions(false);
     },
     async resetSession(id) {
       if (await this.act(() => this.api('POST', `/api/sessions/${enc(id)}/reset`), 'Sadaa will use this number again')) this.loadSessions(false);
@@ -2208,6 +2224,7 @@ function app() {
               <button type="button" class="sm push" :hidden="!benched(s)" @click="resetSession(s.id)" :disabled="busy">Use it again now</button>
               <button type="button" class="sm push" :hidden="!(s.status === 'qr_ready')" @click="qr?.sid === s.id ? (qr = null) : showQr(s.id)" x-text="qr?.sid === s.id ? 'Hide QR code' : 'Show QR code'"></button>
             </div>
+            <div class="row card-foot"><button type="button" class="ghost sm danger push" @click="removeSession(s)" :disabled="busy" :aria-label="`Remove ${s.name || s.id}`">Remove number</button></div>
           </article>
         </template>
       </div>

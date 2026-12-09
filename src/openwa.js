@@ -47,6 +47,9 @@ export const openwa = {
   createSession: (name) => call('POST', '/sessions', { name }, 15000),
   startSession: (id) => call('POST', `/sessions/${enc(id)}/start`, null, 60000),
   addWebhook: (id, url) => call('POST', `/sessions/${enc(id)}/webhooks`, { url, events: ['message.received'] }, 15000),
+  // removing a number: logout unlinks it from the phone (200, or 400/409 when there is nothing linked), then delete (204)
+  logoutSession: (id) => call('POST', `/sessions/${enc(id)}/logout`, null, 30000),
+  deleteSession: (id) => call('DELETE', `/sessions/${enc(id)}`, null, 30000),
   getQr: (id) => call('GET', `/sessions/${enc(id)}/qr`, null, 15000),
   pairingCode: (id, phoneNumber) => call('POST', `/sessions/${enc(id)}/pairing-code`, { phoneNumber }, 30000),
   // [UNVERIFIED-OPENWA] from the docs: turns a privacy id (…@lid) into the phone number behind it

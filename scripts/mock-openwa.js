@@ -78,13 +78,23 @@ async function handle(req, res) {
     return send(res, 201, s);
   }
 
-  const m = p.match(/^\/api\/sessions\/([^/]+)(\/.*)$/);
+  const m = p.match(/^\/api\/sessions\/([^/]+)(\/.*)?$/);
   if (!m) return send(res, 404, { statusCode: 404, message: 'Not found' });
   const id = decodeURIComponent(m[1]);
-  const rest = m[2];
+  const rest = m[2] ?? '';
   if (!sessions.some((s) => s.id === id)) return send(res, 404, { statusCode: 404, message: `Session ${id} not found` });
 
   const ses = sessions.find((s) => s.id === id);
+  if (rest === '' && req.method === 'DELETE') {
+    sessions.splice(sessions.indexOf(ses), 1);
+    res.writeHead(204).end();
+    return;
+  }
+  if (rest === '/logout' && req.method === 'POST') {
+    if (ses.status !== 'ready') return send(res, 409, { statusCode: 409, message: 'Session has no linked WhatsApp device' });
+    Object.assign(ses, { status: 'disconnected', phone: null });
+    return send(res, 200, ses);
+  }
   if (rest === '/start' && req.method === 'POST') {
     if (!['created', 'disconnected', 'failed'].includes(ses.status)) return send(res, 400, { statusCode: 400, message: 'Session already started' });
     ses.status = 'initializing';
