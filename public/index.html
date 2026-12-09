@@ -146,6 +146,15 @@
   .qr { align-self: center; width: 220px; max-width: 100%; background: #fff; border-radius: 12px; padding: 8px; }
   .qr svg, .qr img { display: block; width: 100%; height: auto; }
 
+  /* send timeline */
+  .tl-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+  .tl-day { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+  .tl-day .bar { height: 6px; }
+  .strip { position: relative; height: 22px; border-radius: 6px; background: var(--raised); overflow: hidden; }
+  .strip .q { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, var(--track) 0 4px, transparent 4px 8px); }
+  .strip .s { position: absolute; top: 4px; bottom: 4px; border-radius: 4px; background: var(--accent); min-width: 3px; }
+  .tl-sum { display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 13px; color: var(--ink2); border-top: 1px solid var(--line2); padding-top: 12px; }
+
   /* import preview */
   .imp { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
   .imp .tiles4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
@@ -633,8 +642,8 @@ function app() {
       await this.loadCampaign().catch(() => {});
     },
     get progressLine() {
-      const c = this.campaign, e = this.estimate;
-      const pace = e?.eta ? `≈ ${num(e.perHour)}/hour · done in about ${e.eta}` : '';
+      const c = this.campaign, e = this.estimate, done = this.doneLabel(this.timeline);
+      const pace = e?.eta ? `≈ ${num(e.perHour)}/hour · done around ${done || e.eta}` : '';
       if (c.status === 'running') {
         if (this.future(c.scheduled_at)) return `Starts ${this.fmt(c.scheduled_at)}`;
         if (this.future(c.paused_until)) return `Resting until ${hm(c.paused_until)}${pace ? ` · then ${pace}` : ''}`;
@@ -843,6 +852,53 @@ function app() {
         this.benched(s) && `resting after errors until ${hm(s.runtime.benchedUntil)}`].filter(Boolean).join(' · ');
     },
     get estimate() { return this.form && this.paceOf(this.form, this.campaign.stats.pending); },
+    // day-by-day plan in the campaign's time zone: each day sends until the daily limit, quiet hours or midnight.
+    // shortcut: assumes every picked number stays ready and later days get the full limit (other campaigns on the same numbers share it)
+    get timeline() { return this.form && this.planOf(this.form, this.campaign); },
+    planOf(f, c) {
+      const e = this.paceOf(f, c.stats.pending);
+      if (!e?.pending || !(e.perHour > 0)) return null;
+      const tz = this.me?.tz, cap = Math.max(0, +f.daily_cap || 0);
+      const picked = f.session_ids.map((id) => this.sessions.find((s) => s.id === id)).filter((s) => s && s.status === 'ready' && !s.restriction);
+      if (!picked.length || !cap) return { blocked: true };
+      const parts = (t) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .formatToParts(new Date(t)).map((x) => [x.type, x.type === 'literal' ? x.value : +x.value]));
+      const sched = 'scheduled_local' in f ? fromLocalInput(f.scheduled_local) : f.scheduled_at;
+      const start = Math.max(Date.now(), ...[sched, c.status === 'running' && c.paused_until].filter(Boolean).map((t) => +new Date(t)));
+      const p0 = parts(start), today = parts(Date.now());
+      const isToday = p0.year === today.year && p0.month === today.month && p0.day === today.day;
+      const qs = hmToMin(f.quiet_start), qe = hmToMin(f.quiet_end), quiet = qs !== null && qe !== null && qs !== qe;
+      const open = (from) => (!quiet ? [[from, 1440]] : qs < qe ? [[from, qs], [Math.max(from, qe), 1440]] : [[Math.max(from, qe), qs]]).filter(([a, b]) => b > a);
+      const days = [];
+      let left = e.pending;
+      for (let k = 0; left > 0 && k < 60; k++) {
+        const dayCap = k === 0 && isToday ? picked.reduce((a, s) => a + Math.max(0, cap - s.sentToday), 0) : picked.length * cap;
+        const iv = open(k === 0 ? p0.hour * 60 + p0.minute : 0);
+        const mins = iv.reduce((a, [x, y]) => a + y - x, 0);
+        const n = Math.min(left, dayCap, Math.floor((e.perHour * mins) / 60));
+        let need = (n / e.perHour) * 60, from = null, to = null;
+        for (const [x, y] of iv) { if (need <= 0) break; from ??= x; to = x + Math.min(y - x, need); need -= y - x; }
+        const date = new Date(Date.UTC(p0.year, p0.month - 1, p0.day + k));
+        days.push({ k, n, dayCap, from, to, date, why: n === left ? 'done' : n === dayCap ? 'cap' : 'hours' });
+        left -= n;
+      }
+      const last = [...days].reverse().find((d) => d.n) || days.at(-1);
+      return { days, left, last, quiet, qs, qe, picked: picked.length, cap, perHour: e.perHour, pending: e.pending, isToday,
+        capBound: days.some((d) => d.why === 'cap' && d !== last), running: c.status === 'running' };
+    },
+    doneLabel(t) {
+      if (!t || t.blocked) return '';
+      if (t.left) return 'in over 60 days';
+      return (t.last.k === 0 && t.isToday ? 'today' : this.dayLabel(t.last.date, { weekday: 'long' })) + ' ' + this.hhmm(t.last.to);
+    },
+    hhmm(m) { if (m === null) return ''; const r = Math.round(m); return `${String(Math.floor(r / 60) % 24).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`; },
+    dayLabel(d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) { return d.toLocaleDateString('en-GB', { ...opts, timeZone: 'UTC' }); },
+    dayNote(d, t) {
+      if (d.k === 0 && t.isToday && d.why !== 'done') return d.dayCap ? `limit left today: ${num(d.dayCap)}` : 'today\'s limit is used up';
+      if (d.why === 'done') return d.k ? `the last ${num(d.n)}` : 'all of them';
+      if (d.why === 'cap') return t.picked === 1 ? `the number at its ${num(t.cap)} limit` : `${t.picked} numbers at ${num(t.cap)} each`;
+      return t.quiet ? `stops for quiet hours at ${this.form.quiet_start}` : 'the wait between messages sets the pace';
+    },
     paceOf(f, pending) {
       const S = f?.session_ids.length;
       if (!S) return null;
@@ -1377,7 +1433,7 @@ function app() {
               <div class="stack" style="gap:12px">
                 <div class="row" style="flex-wrap:nowrap"><h2 dir="auto" x-text="c.name"></h2><span class="chip" :class="chipOf(c)[0]"><i></i><span x-text="chipOf(c)[1]"></span></span><a class="push small" :href="'#/campaign/' + c.id">Open campaign</a></div>
                 <div class="bar" role="img" :aria-label="barLabel(c)"><template x-for="s in segs(c)" :key="s.k"><div :class="'k-' + s.k" :style="`width:${s.w}%`"></div></template></div>
-                <p class="small" style="color:var(--ink2)" x-text="[`${num(c.stats.sent)} of ${num(c.stats.total)} sent`, `${num(c.stats.pending + c.stats.sending)} waiting`, c.stats.failed && `${num(c.stats.failed)} failed`, paceOf(c, c.stats.pending)?.eta && `done in about ${paceOf(c, c.stats.pending).eta}`].filter(Boolean).join(' · ')"></p>
+                <p class="small" style="color:var(--ink2)" x-text="[`${num(c.stats.sent)} of ${num(c.stats.total)} sent`, `${num(c.stats.pending + c.stats.sending)} waiting`, c.stats.failed && `${num(c.stats.failed)} failed`, doneLabel(planOf(c, c)) && `done around ${doneLabel(planOf(c, c))}`].filter(Boolean).join(' · ')"></p>
               </div>
               <dl class="kv small" style="margin:0">
                 <dt>Sending from</dt><dd x-text="c.session_ids.map((id) => sessName(id)).join(', ') || '—'"></dd>
@@ -1775,6 +1831,49 @@ function app() {
       </div>
 
       <!-- Sending tab -->
+      <section class="card stack" style="gap:16px" aria-labelledby="h-tl" :hidden="!(tab === 'sending' && timeline)">
+        <template x-if="timeline && !timeline.blocked">
+          <div class="stack" style="gap:16px">
+            <div class="row" style="align-items:flex-start">
+              <div><h2 id="h-tl">When this campaign will send</h2>
+                <p class="small muted" x-text="(timeline.running ? 'At the current settings, from now. ' : 'If you start now, with the settings below. ') + `${me?.tz || 'Server'} time`"></p></div>
+              <div class="push" style="text-align:end">
+                <div class="xs muted">Done around</div>
+                <div style="font:500 22px var(--mono)" x-text="doneLabel(timeline).replace(/^./, (x) => x.toUpperCase())"></div>
+                <div class="xs muted" x-text="timeline.days.length === 1 ? 'All in one day' : timeline.capBound ? 'Slowed by the daily limit, not the wait time' : timeline.quiet ? 'Slowed by quiet hours and the wait time' : 'The wait between messages sets the pace'"></div>
+              </div>
+            </div>
+            <div class="tl-days">
+              <template x-for="d in timeline.days.slice(0, 7)" :key="d.k">
+                <div class="tl-day">
+                  <div class="row" style="align-items:baseline;flex-wrap:nowrap"><span class="small" x-text="dayLabel(d.date) + (d.k === 0 && timeline.isToday ? ', today' : '')"></span><b class="push" style="font:500 20px var(--mono)" x-text="num(d.n)"></b></div>
+                  <div class="bar" role="img" :aria-label="`${num(d.n)} of ${num(d.dayCap)} allowed`"><div class="k-sent" :style="`width:${d.dayCap ? (d.n / d.dayCap) * 100 : 0}%`"></div></div>
+                  <span class="xs muted" x-text="dayNote(d, timeline)"></span>
+                  <div class="strip" role="img" :aria-label="d.n ? `Sends from ${hhmm(d.from)} to ${hhmm(d.to)}` : 'Nothing sent'">
+                    <template x-if="timeline.quiet && timeline.qs < timeline.qe"><div class="q" :style="`left:${timeline.qs / 14.4}%;width:${(timeline.qe - timeline.qs) / 14.4}%`"></div></template>
+                    <template x-if="timeline.quiet && timeline.qs > timeline.qe"><div><div class="q" :style="`left:0;width:${timeline.qe / 14.4}%`"></div><div class="q" :style="`left:${timeline.qs / 14.4}%;right:0`"></div></div></template>
+                    <div class="s" :hidden="!d.n" :style="`left:${d.from / 14.4}%;width:${(d.to - d.from) / 14.4}%`"></div>
+                  </div>
+                  <span class="xs mono muted" x-text="d.n ? `${hhmm(d.from)} to ${hhmm(d.to)}` : '—'"></span>
+                </div>
+              </template>
+              <div class="tl-day" :hidden="timeline.days.length <= 7" style="align-content:center">
+                <span class="small" x-text="`and ${timeline.days.length - 7} more days`"></span>
+                <span class="xs muted" x-text="`${num(timeline.days.slice(7).reduce((a, d) => a + d.n, 0))} more messages`"></span>
+              </div>
+            </div>
+            <div class="tl-sum">
+              <span x-text="`${num(timeline.pending)} to send`"></span>
+              <span x-text="`At most ${num(timeline.picked * timeline.cap)} a day, ${num(timeline.cap)} per number`"></span>
+              <span x-text="`About ${num(timeline.perHour)} an hour while sending`"></span>
+              <span :hidden="!timeline.quiet" x-text="`Quiet hours ${form.quiet_start} to ${form.quiet_end}`"></span>
+            </div>
+            <p class="xs muted" style="margin:0">A plan, not a promise: it assumes the picked numbers stay ready. Other campaigns on the same numbers share their daily limit, and numbers found not on WhatsApp are skipped.</p>
+          </div>
+        </template>
+        <p class="alert warn" :hidden="!timeline?.blocked">None of the picked numbers can send right now, or the daily limit is 0, so there's no timeline yet.</p>
+      </section>
+
       <div class="split" id="panel-sending" role="tabpanel" aria-labelledby="tab-sending" tabindex="0" :hidden="!(tab === 'sending')">
         <fieldset class="main-col stack" :disabled="!editable" @input="edited()" @change="edited()">
           <section class="card" aria-labelledby="h-sess" style="gap:12px">
@@ -1820,7 +1919,7 @@ function app() {
           <span class="eyebrow">Estimate</span>
           <template x-if="estimate">
             <div style="display:flex;flex-direction:column;gap:14px">
-              <div class="val" x-text="estimate.eta ? '≈ ' + estimate.eta : 'Nothing pending'"></div>
+              <div class="val" x-text="!estimate.eta ? 'Nothing pending' : doneLabel(timeline) ? 'Done ' + doneLabel(timeline) : '≈ ' + estimate.eta"></div>
               <p style="line-height:1.5" x-text="`${num(estimate.pending)} pending, sent from ${estimate.S} number${estimate.S === 1 ? '' : 's'}. ` + (estimate.capBound && estimate.pending > estimate.perDay ? 'The daily limit is what slows this down, not the delay.' : 'The wait between messages sets the pace.')"></p>
               <div class="grid">
                 <div><b x-text="'≈ ' + num(estimate.perHour)"></b><span>per hour</span></div>
