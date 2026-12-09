@@ -830,7 +830,7 @@ app.use((err, req, res, next) => {
 });
 
 const server = app.listen(config.port, () => {
-  console.log(`WA Campaigns listening on :${config.port}`);
+  console.log(`Sadaa listening on :${config.port}`);
   for (const w of configWarnings()) console.warn(`Config warning: ${w}`);
   startWorker();
 });

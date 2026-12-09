@@ -4,32 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>WA Campaigns</title>
+<title>Sadaa · صدى</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
 <style>
   :root {
     --bg: #F6F7F6; --side: #FBFBFA; --card: #fff; --line: #E4E7E4; --line2: #EEF0EE; --field: #D0D5DD; --field-bg: #F9FAF9;
     --ink: #101828; --ink2: #344054; --muted: #5B6472; --track: #EEF0EE; --seg: #F2F4F2; --disabled: #C9D3CF; --disabled-fg: #fff;
-    --accent: #0E7A5F; --accent-h: #095C47; --accent-fg: #fff; --accent-soft: #E7F4EF; --accent-ink: #0B5E49; --accent-line: #9FD3BF; --accent-tint: #F3FAF7;
+    --accent: #18181B; --accent-h: #3F3F46; --accent-fg: #fff; --accent-soft: #F1F1F2; --accent-ink: #18181B; --accent-line: #D4D4D8; --accent-tint: #F7F7F8;
+    --ok-soft: #ECFDF3; --ok-ink: #067647;
     --ok-dot: #12B76A; --danger: #B42318; --danger-bar: #D92D20; --danger-line: #F4C7C3; --danger-soft: #FEF3F2;
     --warn: #B54708; --warn-bar: #F79009; --warn-soft: #FEF0C7; --warn-ink: #93370D;
     --info: #1849A9; --info-soft: #EFF4FF; --info-dot: #2E90FA; --gray-soft: #F2F4F7; --gray-dot: #98A2B3; --done-dot: #667085;
     --banner-bg: #FFFAEB; --banner-line: #FEDF89; --banner-ink: #7A2E0E;
     --chat: #EFEAE2; --bubble: #D9FDD3; --bubble-ink: #111B21; --bubble-meta: #54626B; --phone: #1D2939; --chathead: #1F3B33; --media-ph: #B9D9CB;
-    --est: #12291F; --est-ink: #C7E3D8; --est-muted: #A6CFC0; --est-line: #2B4A3E;
-    --toast: #101828; --toast-fg: #fff; --focus: #0E7A5F; --shadow: 0 1px 2px rgba(16,24,40,.06);
+    --est: #18181B; --est-ink: #E4E4E7; --est-muted: #A1A1AA; --est-line: #3F3F46;
+    --toast: #101828; --toast-fg: #fff; --focus: #18181B; --shadow: 0 1px 2px rgba(16,24,40,.06);
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0F1412; --side: #121916; --card: #161D1A; --line: #26302C; --line2: #1F2925; --field: #3A4741; --field-bg: #111815;
       --ink: #E8EDEA; --ink2: #C9D2CD; --muted: #9AA8A1; --track: #26312C; --seg: #1C2521; --disabled: #2E3934; --disabled-fg: #8A9892;
-      --accent: #34B98F; --accent-h: #52CCA4; --accent-fg: #04140E; --accent-soft: #143329; --accent-ink: #86E0C2; --accent-line: #2A5E4C; --accent-tint: #13261F;
+      --accent: #EDEDED; --accent-h: #FFFFFF; --accent-fg: #141415; --accent-soft: #2A2A2E; --accent-ink: #EDEDED; --accent-line: #3F3F46; --accent-tint: #1E1E21;
+      --ok-soft: #0F2A1E; --ok-ink: #75E0A7;
       --danger: #F97066; --danger-bar: #F04438; --danger-line: #5A2620; --danger-soft: #2A1715;
       --warn: #FDB022; --warn-soft: #3A2A0C; --warn-ink: #FEC84B;
       --info: #84ADFF; --info-soft: #14213D; --gray-soft: #222B27; --gray-dot: #7D8A84; --done-dot: #98A2B3;
       --banner-bg: #2A220C; --banner-line: #5C4511; --banner-ink: #FEC84B;
       --chat: #0B141A; --bubble: #005C4B; --bubble-ink: #E9EDEF; --bubble-meta: #C2CEC8; --phone: #2C3833; --chathead: #1F2C33; --media-ph: #1E4A3D;
-      --est: #0B1F17; --est-line: #24493B; --toast: #E8EDEA; --toast-fg: #0F1412; --focus: #6EE0BA; --shadow: none;
+      --est: #0E0E10; --est-line: #2A2A2E; --toast: #E8EDEA; --toast-fg: #0F1412; --focus: #EDEDED; --shadow: none;
     }
   }
   * { box-sizing: border-box; }
@@ -98,7 +101,7 @@
   .banner svg { flex: none; }
   .alert { padding: 10px 12px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
   .alert.warn { background: var(--warn-soft); color: var(--warn-ink); }
-  .alert.ok { background: var(--accent-tint); color: var(--accent-ink); }
+  .alert.ok { background: var(--ok-soft); color: var(--ok-ink); }
   .empty { padding: 40px 22px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .empty strong { font-size: 15px; }
   .skel { height: 14px; border-radius: 6px; background: var(--track); animation: pulse 1.4s ease-in-out infinite; }
@@ -107,8 +110,8 @@
   /* chips */
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 12px; white-space: nowrap; background: var(--gray-soft); color: var(--ink2); }
   .chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--gray-dot); }
-  .c-ok { background: var(--accent-soft); color: var(--accent-ink); } .c-ok i { background: var(--ok-dot); }
-  .c-rest { background: var(--accent-soft); color: var(--accent-ink); } .c-rest i { background: none; border: 1.5px solid var(--ok-dot); }
+  .c-ok { background: var(--ok-soft); color: var(--ok-ink); } .c-ok i { background: var(--ok-dot); }
+  .c-rest { background: var(--ok-soft); color: var(--ok-ink); } .c-rest i { background: none; border: 1.5px solid var(--ok-dot); }
   .c-info { background: var(--info-soft); color: var(--info); } .c-info i { background: var(--info-dot); }
   .c-warn { background: var(--warn-soft); color: var(--warn-ink); } .c-warn i { background: var(--warn-bar); }
   .c-bad { background: var(--danger-soft); color: var(--danger); } .c-bad i { background: var(--danger-bar); }
@@ -749,7 +752,7 @@ function app() {
 <template x-if="authed === false">
   <main class="login">
     <form class="card" @submit.prevent="login">
-      <div class="brand" style="padding:0"><span class="mark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-5A8 8 0 1 1 21 12z"/></svg></span><h1 style="font-size:20px">WA Campaigns</h1></div>
+      <div class="brand" style="padding:0"><span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span><h1 style="font-size:20px">Sadaa <span lang="ar" style="color:var(--accent);font-weight:500">صدى</span></h1></div>
       <div class="field">
         <label for="pw">Password</label>
         <input id="pw" type="password" x-model="password" autocomplete="current-password" required autofocus>
@@ -766,12 +769,12 @@ function app() {
     <button type="button" x-ref="navBtn" aria-label="Open menu" aria-controls="sidenav" :aria-expanded="navOpen" @click="navOpen = true; $nextTick(() => $refs.firstNav.focus())">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
-    <span>WA Campaigns</span>
+    <span>Sadaa</span>
   </header>
   <div class="scrim" :class="navOpen && 'open'" @click="navOpen = false"></div>
 
   <aside class="side" id="sidenav" :class="navOpen && 'open'">
-    <div class="brand"><span class="mark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-5A8 8 0 1 1 21 12z"/></svg></span>WA Campaigns</div>
+    <div class="brand"><span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span>Sadaa</div>
     <nav class="nav" aria-label="Main">
       <a href="#/campaigns" x-ref="firstNav" :aria-current="['campaigns','campaign'].includes(view) && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>Campaigns</a>
       <a href="#/sessions" :aria-current="view === 'sessions' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Sessions</a>

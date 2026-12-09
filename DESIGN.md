@@ -46,12 +46,14 @@ Light content area (graphite ramp):
 Sidebar (dark graphite): `--side-bg #141415`, `--side-raised #232325`, `--side-line rgba(237,237,237,.08)`,
 `--side-text #EDEDED`, `--side-text-2 #A1A1A6`.
 
-Accent, the only brand colour: `--accent #0E7A5F` (white text 5.4:1), `--accent-ink #0B5E49` (accent as text),
-`--accent-tint #E7F4EF` (selected rows, accent chips), `--accent-line #9FD3BF`.
+Accent, the only brand colour, is **Ink** (chosen 2026-12-09, replacing teal `#0E7A5F`, which sat 8° from WhatsApp's teal):
+`--accent #18181B` (white text 17.7:1), `--accent-h #3F3F46` (hover), `--accent-ink #18181B` (accent as text),
+`--accent-soft #F1F1F2` / `--accent-tint #F7F7F8` (selected rows, active nav), `--accent-line #D4D4D8`.
+Ink carries no hue, so colour on a screen comes only from content and meaning.
 The accent covers a few percent of a screen: the primary button, the selection, one key figure, the current bar in a chart.
 
 Semantic, toned down: warning `#B54708` on `#FFFAEB` border `#FEDF89`; error `#B42318` on `#FEF3F2` border `#FDA29B`;
-info `#1849A9` on `#F5F8FF` border `#D1E0FF`. Used only for meaning (resting, logged out, warming up).
+info `#1849A9` on `#F5F8FF` border `#D1E0FF`; success `#067647` on `#ECFDF3` (OK chips, "all good" notes, never brand). Used only for meaning (resting, logged out, warming up).
 
 Chat moment colours (inside the thread only): wallpaper `#EFEAE2`, outgoing bubble `#D9FDD3`, incoming `#FFFFFF`,
 bubble text `#111B21`, bubble meta `#54656F`. These belong to the conversation and nowhere else.
@@ -61,7 +63,7 @@ Charts: neutral steps (`#D4D4D8`, `#A1A1AA`) for history, the accent only for "n
 Banned: hue-to-hue gradients, glows, coloured shadows, gradient text, WhatsApp green `#25D366`.
 
 Dark mode: content area uses the dark graphite ramp (`#141415` page, `#19191B` card, `#232325` raised,
-`#EDEDED / #A1A1A6 / #85858B` text). Accent stays `#0E7A5F` for fills; accent text becomes `#4CC3A0`.
+`#EDEDED / #A1A1A6 / #85858B` text). Accent flips to `#EDEDED` fills with `#141415` text (15.7:1); accent soft `#2A2A2E`; success text `#75E0A7` on `#0F2A1E`.
 
 ## Type
 
