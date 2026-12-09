@@ -368,8 +368,8 @@ async function processOne(c, rec, sid) {
     }
 
     tx(() => {
-      db.prepare("UPDATE recipients SET status = 'sent', message_id = ?, sent_at = ?, error = NULL WHERE id = ?")
-        .run(res?.messageId ?? res?.id ?? null, new Date().toISOString(), rec.id);
+      db.prepare("UPDATE recipients SET status = 'sent', message_id = ?, sent_at = ?, error = NULL, text = ? WHERE id = ?")
+        .run(res?.messageId ?? res?.id ?? null, new Date().toISOString(), text, rec.id);
       countSend(sid);
     });
     r.fails = 0;

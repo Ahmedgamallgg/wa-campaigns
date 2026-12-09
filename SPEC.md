@@ -139,6 +139,13 @@ Only message text goes to Anthropic, never phone numbers or names. Structured JS
 - **Reply sorting (P11).** Webhook text that isn't an exact STOP/join word, from a phone a campaign reached (`recipients.status = 'sent'`), goes into `replies` and is classified at effort low: opt_out / complaint / wrong_number / interested / question / neutral / auto_reply / other. The first three at high confidence are opted out with reason `AI: …` (undo via `POST /api/replies/:id {action:'undo'}`); at low confidence they wait as `review`. Actions: `optout`, `undo`, `dismiss`, `retry`. AI only ever adds opt-outs.
 - **Message review (P12).** `POST /api/campaigns/:id/review`: rule checks (`messageChecks`: unmatched braces, `{{var}}` not in the list without a fallback, link shorteners, no opt-out line, over 1,000 chars), then an effort-high review per version: clear, says who is writing, has an opt-out, fits the consent source, issues, suggested text. It never rates for getting past filters and never edits the message; "Use this text" copies a suggestion into the editor for the owner to save. Stored in `campaigns.review` with `review_hash` (sha256 of the versions); Start asks for confirmation when the hash doesn't match.
 
+### 7.7 Inbox (P8)
+Every non-group, non-`fromMe` message from a phone a campaign reached (`recipients.status = 'sent'`) is kept in `replies` (`direction = 'in'`), whether or not AI is on; other chats on the same number stay out of Sadaa. Exact STOP words are kept too, already `handled`. Media without text is stored as a placeholder (`hasMedia`/`type` field names are [UNVERIFIED-OPENWA]). `replies.status = 'none'` marks rows outside AI sorting (AI off, STOP words, outgoing), so the Opt-outs AI card lists only `pending`/`done`/`review`. The worker stores the text each person got in `recipients.text`; older sends show the campaign message as written. A conversation **needs a reply** while it has an unhandled incoming message and the phone isn't opted out.
+- `GET /api/inbox/count` → `{needs}` (sidebar badge, every poll) · `GET /api/inbox` → newest 500 conversations; the page filters (Needs reply, Interested, Questions, Opted out, All) and searches them itself · `GET /api/inbox/:phone` → thread (campaign sends + replies in time order), consent, columns, opt-out.
+- `POST /api/inbox/:phone/send {text}`: a person's reply, sent with `reserveSession` from the number that sent them the campaign, not counted toward the daily campaign limit. Refused for opted-out numbers. Marks the conversation handled.
+- `POST /api/inbox/:phone {action}`: `done` · `optout` (reason "Stopped from the inbox").
+- Not built: AI suggested replies (Q5, needs the shop's price list/FAQ), read receipts (P9), notes, manual labels.
+
 ## 8. REST API — see the SHARED CONTRACT in your prompt (it is authoritative).
 
 ## 9. UI (single page, Alpine.js, polls every 5 s)
@@ -148,6 +155,7 @@ Only message text goes to Anthropic, never phone numbers or names. Structured JS
 3. Campaign page: Message (name, textarea `dir="auto"`, variable/spintax help, detected `{{columns}}`, attachment upload/remove, live preview of 3 variations as WhatsApp-style bubbles); Recipients (file import, country code, paste box, import summary, "Clear unsent"); Sending (session checkboxes with status + sent today, min/max delay, daily cap, rest every N for M minutes, quiet hours, scheduled start, number check toggle, throughput estimate "≈ X/hour, Y/day by caps, done in Z"); Test send; Progress (bar + counters, "resting until…", export CSV); recipient table with status filter tabs and paging; activity log; actions Start, Pause, Retry failed, Duplicate, Cancel, Delete. Settings locked while running. Don't overwrite form edits on auto-refresh unless the status changed.
 4. Sessions: status, restriction warning, sent today, benched/next send, Un-bench; point to OpenWA dashboard for QR pairing.
 5. Opt-outs: list, add, remove.
+6. Inbox: conversation list with filters and search · WhatsApp-style thread with AI labels under replies · reply box (from the campaign's number) · details: consent, campaign, columns, Stop messaging. Three columns ≥1200px, details under the thread below that, list and thread as separate screens on mobile.
 
 ## 10. Deployment
 

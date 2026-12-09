@@ -91,9 +91,18 @@ for (const [table, col, def] of [
   // last message review (P12) and a hash of the versions it covered
   ['campaigns', 'review', 'TEXT'],
   ['campaigns', 'review_hash', 'TEXT'],
+  // the text each person actually got, for the inbox thread
+  ['recipients', 'text', 'TEXT'],
+  // inbox (P8): replies also hold messages sent from the inbox, and whether a person has dealt with them
+  // status 'none' = not part of AI sorting (AI off, STOP words, outgoing)
+  ['replies', 'direction', "TEXT NOT NULL DEFAULT 'in'"],
+  ['replies', 'session_id', 'TEXT'],
+  ['replies', 'handled', 'INTEGER NOT NULL DEFAULT 0'],
 ]) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
+
+db.exec('CREATE INDEX IF NOT EXISTS replies_phone ON replies(phone, id)');
 
 /** A WhatsApp check younger than this is trusted instead of checking again. */
 export const CHECK_FRESH_MS = 7 * 24 * 3600 * 1000;

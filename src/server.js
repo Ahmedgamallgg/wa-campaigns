@@ -11,7 +11,7 @@ import { config, configWarnings } from './config.js';
 import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
 import { aiEnabled, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman } from './ai.js';
-import { replyIntent, messageChecks, renderMessage, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
+import { replyIntent, messageChecks, renderMessage, fillVars, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
 import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
 
@@ -232,8 +232,9 @@ async function handleWebhook(body) {
   if (m.isGroup === true || m.isGroupMsg === true) return;
   const text = [m.body, m.text, m.content].find((v) => typeof v === 'string');
   const intent = replyIntent(text);
-  // anything that isn't an exact STOP/join word is only kept when AI can sort it
-  if (!intent && !(aiEnabled() && text?.trim())) return;
+  // shortcut: [UNVERIFIED-OPENWA] hasMedia/type are whatsapp-web.js names; check them against a captured message.received
+  const media = !text?.trim() && (m.hasMedia === true || ['image', 'video', 'audio', 'ptt', 'document', 'sticker'].includes(m.type));
+  if (!intent && !text?.trim() && !media) return;
   const join = intent === 'join';
   const ids = [m.from, m.chatId, m.author].filter((v) => typeof v === 'string');
   if (ids.some((v) => v.endsWith('@g.us'))) return;
@@ -243,9 +244,11 @@ async function handleWebhook(body) {
   const phone = await senderPhone(sender, m, body.sessionId ?? body.session ?? m.sessionId);
   if (!intent) {
     // only replies from people a campaign reached; private chats on the same number stay private
-    if (!phone || !db.prepare("SELECT 1 FROM recipients WHERE phone = ? AND status = 'sent' LIMIT 1").get(phone)) return;
-    const { lastInsertRowid } = db.prepare('INSERT INTO replies (phone, name, text) VALUES (?, ?, ?)').run(phone, name, text.slice(0, 2000));
-    await sortReply(Number(lastInsertRowid));
+    if (!phone || !wasMessaged(phone)) return;
+    const body = media ? `(${m.type === 'ptt' ? 'voice note' : m.type || 'attachment'}, open WhatsApp to see it)` : text.slice(0, 2000);
+    const sort = aiEnabled() && !media;
+    const { lastInsertRowid } = db.prepare('INSERT INTO replies (phone, name, text, status) VALUES (?, ?, ?, ?)').run(phone, name, body, sort ? 'pending' : 'none');
+    if (sort) await sortReply(Number(lastInsertRowid));
     return;
   }
   if (!phone) {
@@ -267,7 +270,13 @@ async function handleWebhook(body) {
   }
   const added = tx(() => addOptout(phone, 'STOP reply'));
   if (added) logEvent(null, 'info', `Opt-out via STOP reply: ${phone}`);
+  // the inbox shows it in the thread, already dealt with
+  if (wasMessaged(phone)) db.prepare("INSERT INTO replies (phone, name, text, label, reason, status, opted_out, handled) VALUES (?, ?, ?, 'opt_out', 'STOP word', 'none', ?, 1)")
+    .run(phone, name, text.slice(0, 2000), added ? 1 : 0);
 }
+
+/** True if a campaign message reached this phone. Private chats on the same number stay out of Sadaa. */
+const wasMessaged = (phone) => !!db.prepare("SELECT 1 FROM recipients WHERE phone = ? AND status = 'sent' LIMIT 1").get(phone);
 
 /** Owner-facing text for a failed AI call; the raw error goes to the server log. */
 function aiFailure(e) {
@@ -736,7 +745,7 @@ app.get('/api/optouts', (req, res) => {
     optouts: db.prepare(`SELECT o.phone, o.reason, o.created_at, k.name FROM optouts o
       LEFT JOIN contacts k ON k.phone = o.phone ORDER BY o.created_at DESC`).all(),
     unmapped: db.prepare('SELECT id, sender, intent, text, name, created_at FROM unmapped_replies ORDER BY id DESC LIMIT 200').all(),
-    replies: db.prepare("SELECT id, phone, name, text, label, confidence, reason, status, opted_out, created_at FROM replies WHERE status != 'dismissed' ORDER BY id DESC LIMIT 200").all(),
+    replies: db.prepare("SELECT id, phone, name, text, label, confidence, reason, status, opted_out, created_at FROM replies WHERE status IN ('pending', 'done', 'review') ORDER BY id DESC LIMIT 200").all(),
   });
 });
 
@@ -763,6 +772,104 @@ app.post('/api/replies/:rid', h(async (req, res) => {
   } else throw fail(400, 'Unknown action');
   res.json({ reply: db.prepare('SELECT * FROM replies WHERE id = ?').get(r.id) });
 }));
+
+// ---------- inbox (P8) ----------
+
+const NEEDS_REPLY = `SELECT COUNT(DISTINCT r.phone) n FROM replies r WHERE r.direction = 'in' AND r.handled = 0
+  AND NOT EXISTS (SELECT 1 FROM optouts o WHERE o.phone = r.phone)`;
+
+app.get('/api/inbox/count', (req, res) => res.json({ needs: db.prepare(NEEDS_REPLY).get().n }));
+
+/** One row per person who replied, newest first. The page filters and searches these itself. */
+app.get('/api/inbox', (req, res) => {
+  // shortcut: newest 500 conversations only; add paging when a shop has more
+  const rows = db.prepare(`
+    SELECT r.phone, r.text, r.direction, r.created_at,
+      (SELECT label FROM replies i WHERE i.phone = r.phone AND i.direction = 'in' ORDER BY i.id DESC LIMIT 1) AS label,
+      (SELECT COUNT(*) FROM replies i WHERE i.phone = r.phone AND i.direction = 'in' AND i.handled = 0) AS unhandled,
+      COALESCE(NULLIF(k.name, ''), (SELECT name FROM replies i WHERE i.phone = r.phone AND i.name != '' ORDER BY i.id DESC LIMIT 1), '') AS name,
+      o.phone IS NOT NULL AS opted_out,
+      (SELECT c.name FROM recipients x JOIN campaigns c ON c.id = x.campaign_id WHERE x.phone = r.phone AND x.status = 'sent' ORDER BY x.sent_at DESC LIMIT 1) AS campaign
+    FROM replies r JOIN (SELECT phone, MAX(id) id FROM replies GROUP BY phone) last ON last.id = r.id
+    LEFT JOIN contacts k ON k.phone = r.phone LEFT JOIN optouts o ON o.phone = r.phone
+    ORDER BY r.id DESC LIMIT 500`).all();
+  res.json({ conversations: rows.map((c) => ({ ...c, opted_out: !!c.opted_out, needs: c.unhandled > 0 && !c.opted_out })) });
+});
+
+function conversation(phone) {
+  const sent = db.prepare(`SELECT x.id, x.text, x.sent_at AS at, x.session_id, x.vars, c.name AS campaign, c.message, c.media_path
+    FROM recipients x JOIN campaigns c ON c.id = x.campaign_id WHERE x.phone = ? AND x.status = 'sent' ORDER BY x.sent_at`).all(phone);
+  const replies = db.prepare('SELECT id, direction, name, text, label, confidence, reason, opted_out, session_id, created_at AS at FROM replies WHERE phone = ? ORDER BY id').all(phone);
+  if (!sent.length && !replies.length) throw fail(404, 'No conversation with this number');
+  const contact = db.prepare('SELECT name, source, consent, vars, wa_id FROM contacts WHERE phone = ?').get(phone);
+  const optout = db.prepare('SELECT reason, created_at FROM optouts WHERE phone = ?').get(phone);
+  const last = sent.at(-1);
+  const messages = [
+    // sends from before the text was stored show the campaign's message as written, with {{fields}} filled in
+    ...sent.map((x) => ({ kind: 'campaign', at: x.at, campaign: x.campaign, session_id: x.session_id, media: !!x.media_path,
+      text: x.text ?? fillVars(x.message, parseJson(x.vars, {})), exact: x.text !== null })),
+    ...replies.map((r) => ({ kind: r.direction, ...r })),
+  ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return {
+    phone,
+    name: contact?.name || replies.findLast((r) => r.name)?.name || '',
+    vars: { ...parseJson(last?.vars, {}), ...parseJson(contact?.vars, {}) },
+    consent: contact?.consent || contact?.source || '',
+    optout: optout ?? null,
+    session_id: last?.session_id ?? null,
+    chat_id: typeof contact?.wa_id === 'string' && contact.wa_id.endsWith('@c.us') ? contact.wa_id : `${phone}@c.us`,
+    messages,
+  };
+}
+
+app.get('/api/inbox/:phone', (req, res) => {
+  const { chat_id, ...c } = conversation(inboxPhone(req));
+  res.json({ conversation: c });
+});
+
+/** A reply typed by a person, sent from the number that sent them the campaign. */
+app.post('/api/inbox/:phone/send', h(async (req, res) => {
+  const c = conversation(inboxPhone(req));
+  const text = str(req.body?.text, 'text', 4000, { required: true }).trim();
+  if (!text) throw fail(400, 'Write a reply first');
+  if (c.optout) throw fail(409, 'This number opted out, so Sadaa won\'t message it. Remove it from opt-outs first if they asked to hear from you again');
+  if (!c.session_id) throw fail(409, 'No campaign reached this number, so there is no number to reply from');
+  const { sid, error } = await reserveSession([c.session_id], Infinity);
+  if (!sid) throw fail(409, `Can't reply from ${c.session_id} right now. ${error}`);
+  try {
+    await openwa.sendText(sid, c.chat_id, text, `wac-reply-${crypto.randomUUID()}`);
+    tx(() => {
+      db.prepare("INSERT INTO replies (phone, text, direction, status, session_id, handled) VALUES (?, ?, 'out', 'none', ?, 1)").run(c.phone, text, sid);
+      db.prepare("UPDATE replies SET handled = 1 WHERE phone = ? AND direction = 'in'").run(c.phone);
+    });
+  } finally {
+    releaseSession(sid, 5000);
+  }
+  logEvent(null, 'info', `Reply sent to ${c.phone} from ${sid}`);
+  const { chat_id, ...out } = conversation(c.phone);
+  res.json({ conversation: out });
+}));
+
+/** done: nothing more to say · optout: stop messaging this number. */
+app.post('/api/inbox/:phone', (req, res) => {
+  const c = conversation(inboxPhone(req));
+  const action = String(req.body?.action ?? '');
+  if (action === 'done') db.prepare("UPDATE replies SET handled = 1 WHERE phone = ? AND direction = 'in'").run(c.phone);
+  else if (action === 'optout') {
+    tx(() => {
+      addOptout(c.phone, 'Stopped from the inbox');
+      db.prepare("UPDATE replies SET handled = 1 WHERE phone = ? AND direction = 'in'").run(c.phone);
+    });
+    logEvent(null, 'info', `Opt-out from the inbox: ${c.phone}`);
+  } else throw fail(400, 'Unknown action');
+  const { chat_id, ...out } = conversation(c.phone);
+  res.json({ conversation: out });
+});
+/** The stored digits from the URL; conversation() 404s on unknown ones. */
+function inboxPhone(req) {
+  if (!/^\d{8,15}$/.test(req.params.phone)) throw fail(404, 'No conversation with this number');
+  return req.params.phone;
+}
 
 app.delete('/api/optouts/unmapped/:id', (req, res) => {
   db.prepare('DELETE FROM unmapped_replies WHERE id = ?').run(int(req.params.id, 'id', 1));
