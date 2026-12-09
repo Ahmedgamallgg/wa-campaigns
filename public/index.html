@@ -134,7 +134,7 @@
   .skel { height: 14px; border-radius: 6px; background: var(--raised); }
 
   /* stats: label, mono figure, what it compares to */
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; }
   .stat { padding: 16px 20px; gap: 4px; }
   .stat .l { font-size: 13px; color: var(--muted); }
   .stat .v { font-family: var(--mono); font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -144,6 +144,22 @@
   .kv3 span { display: block; font-size: 12px; color: var(--muted); } .kv3 b { font: 500 16px var(--mono); font-variant-numeric: tabular-nums; }
   .qr { align-self: center; width: 220px; max-width: 100%; background: #fff; border-radius: 12px; padding: 8px; }
   .qr svg, .qr img { display: block; width: 100%; height: auto; }
+
+  /* today: messages per hour */
+  .hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 4px; height: 168px; align-items: end; }
+  .hours > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 6px; min-width: 0; }
+  .hours i { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--track); transition: height 150ms var(--ease); }
+  .hours .on i { background: color-mix(in srgb, var(--ink) 22%, transparent); }
+  .hours .now i { background: var(--accent); }
+  .hours b { font: 500 11px var(--mono); min-height: 14px; }
+  .hours span { font: 11px var(--mono); color: var(--muted); min-height: 14px; }
+  .today-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .needs-list { list-style: none; margin: 0 -20px -20px; padding: 0; }
+  .needs-list a { display: grid; gap: 4px; padding: 12px 20px; border-top: 1px solid var(--line2); color: inherit; text-decoration: none; }
+  .needs-list a:hover { background: var(--raised); }
+  .live-camp { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; }
+  .live-camp dl { grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; align-content: start; } .live-camp dt { color: var(--muted); } .live-camp dd { margin: 0; }
+  @media (max-width: 1100px) { .today-grid, .live-camp { grid-template-columns: 1fr; } }
 
   /* chips: status only */
   .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; font-weight: 500; font-size: 12px; white-space: nowrap; background: var(--gray-soft); color: var(--ink2); }
@@ -325,6 +341,7 @@
     .var, .seg button, .tabs button, button.sm, .btn.sm { min-height: 44px; }
     .tabs { gap: 0; } .tabs button { padding: 0 10px; }
     .tiles, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .hours span:not(:empty) { font-size: 10px; } .hours b { font-size: 10px; }
     .stat { padding: 12px 16px; }
     .head-actions { width: 100%; } .head-actions > * { flex: 1 1 auto; }
     .head-actions .menu-wrap { flex: 0 0 auto; }
@@ -372,7 +389,7 @@ function remember(key, val) {
 function app() {
   return {
     authed: null, password: '', loginError: '', me: null,
-    view: 'campaigns', id: null, tab: 'message', navOpen: false, menuOpen: false,
+    view: 'today', today: null, id: null, tab: 'message', navOpen: false, menuOpen: false,
     toasts: [], busy: false, loadError: '',
     campaigns: null, sessions: [], sessDay: null, qr: null, sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
     inboxNeeds: 0, convs: null, inboxFilter: 'needs', inboxQ: '', convPhone: null, conv: null, replyText: '', sending: false,
@@ -435,11 +452,11 @@ function app() {
     },
 
     route() {
-      const h = location.hash.slice(1) || '/campaigns';
+      const h = location.hash.slice(1) || '/today';
       const m = h.match(/^\/campaign\/(\d+)/);
       const ib = h.match(/^\/inbox(?:\/(\d+))?/);
       if (ib && ib[1] !== this.convPhone) Object.assign(this, { convPhone: ib[1] ?? null, conv: null, replyText: '' });
-      const view = m ? 'campaign' : ib ? 'inbox' : (h.startsWith('/numbers') || h.startsWith('/sessions')) ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/contacts') ? 'contacts' : 'campaigns';
+      const view = m ? 'campaign' : ib ? 'inbox' : h.startsWith('/campaigns') ? 'campaigns' : (h.startsWith('/numbers') || h.startsWith('/sessions')) ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/contacts') ? 'contacts' : 'today';
       Object.assign(this, { view, loadError: '', navOpen: false, menuOpen: false });
       if (view === 'campaign') {
         this.id = +m[1];
@@ -455,7 +472,8 @@ function app() {
       this.refreshing = true;
       try {
         const jobs = [this.loadSessions(false), this.api('GET', '/api/inbox/count').then((r) => { this.inboxNeeds = r.needs; })]; // every view: the sidebar shows these
-        if (this.view === 'campaigns') jobs.push(this.api('GET', '/api/campaigns').then((r) => { this.campaigns = r.campaigns; }));
+        if (this.view === 'today') jobs.push(this.api('GET', '/api/today').then((r) => { this.today = r; }), this.api('GET', '/api/inbox').then((r) => { this.convs = r.conversations; }));
+        else if (this.view === 'campaigns') jobs.push(this.api('GET', '/api/campaigns').then((r) => { this.campaigns = r.campaigns; }));
         else if (this.view === 'campaign') jobs.push(this.loadCampaign());
         else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; this.unmapped = r.unmapped || []; this.replies = r.replies || []; }));
         else if (this.view === 'contacts') jobs.push(this.loadContacts());
@@ -478,6 +496,7 @@ function app() {
       if (c.status === 'running') {
         if (this.future(c.scheduled_at)) return ['c-info', 'Scheduled'];
         if (this.future(c.paused_until)) return ['c-rest', `Resting until ${hm(c.paused_until)}`];
+        if (c.quiet) return ['c-rest', `Quiet hours until ${c.quiet_end}`];
         return ['c-ok live', 'Sending'];
       }
       return { draft: ['', 'Draft'], paused: ['c-warn', 'Paused'], completed: ['c-done', 'Completed'], cancelled: ['c-cancel', 'Cancelled'] }[c.status] || ['', c.status];
@@ -770,8 +789,8 @@ function app() {
       return [this.phone(s.phone), `${num(s.sentToday)} of ${num(this.form?.daily_cap)} sent today`,
         this.benched(s) && `resting after errors until ${hm(s.runtime.benchedUntil)}`].filter(Boolean).join(' · ');
     },
-    get estimate() {
-      const f = this.form;
+    get estimate() { return this.form && this.paceOf(this.form, this.campaign.stats.pending); },
+    paceOf(f, pending) {
       const S = f?.session_ids.length;
       if (!S) return null;
       const min = +f.min_delay || 0, avg = (min + Math.max(min, +f.max_delay || 0)) / 2 || 1;
@@ -782,7 +801,6 @@ function app() {
       const quietH = qs === null || qe === null ? 0 : ((qe - qs + 1440) % 1440) / 60;
       const byPace = perHour * (24 - quietH), byCap = (+f.daily_cap || 0) * S;
       const perDay = Math.min(byPace, byCap);
-      const pending = this.campaign.stats.pending;
       let eta = '';
       if (pending && perDay > 0) {
         const days = pending / perDay;
@@ -790,6 +808,16 @@ function app() {
       }
       return { perHour: Math.round(perHour), perDay: Math.round(perDay), eta, pending, S, capBound: byCap < byPace };
     },
+
+    // ---------- today ----------
+    nowHour() { return +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: this.me?.tz }).format(new Date()); },
+    get todayLine() { return new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', timeZone: this.me?.tz }); },
+    get vsYesterday() {
+      const d = this.today.sent - this.today.sentYesterday;
+      return d ? `${d > 0 ? '+' : '−'}${num(Math.abs(d))} vs this time yesterday` : 'Same as this time yesterday';
+    },
+    get busiest() { const h = this.today.hours, i = h.indexOf(Math.max(...h)); return h[i] ? `${String(i).padStart(2, '0')}:00, ${num(h[i])} messages` : ''; },
+    paceText(c) { return `every ${c.min_delay} to ${c.max_delay} s` + (c.batch_size > 0 && c.batch_pause > 0 ? `, rest ${c.batch_pause} min after ${c.batch_size}` : ''); },
 
     // ---------- inbox ----------
     async loadInbox() {
@@ -962,7 +990,8 @@ function app() {
   <aside class="side" id="sidenav" :class="navOpen && 'open'">
     <div class="brand"><span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span>Sadaa<span class="ar" lang="ar">صدى</span></div>
     <nav class="nav" aria-label="Main">
-      <a href="#/campaigns" x-ref="firstNav" :aria-current="['campaigns','campaign'].includes(view) && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>Campaigns</a>
+      <a href="#/today" x-ref="firstNav" :aria-current="view === 'today' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z"/></svg>Today</a>
+      <a href="#/campaigns" :aria-current="['campaigns','campaign'].includes(view) && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>Campaigns</a>
       <a href="#/inbox" :aria-current="view === 'inbox' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span class="n" :hidden="!inboxNeeds" x-text="num(inboxNeeds)" :aria-label="`${inboxNeeds} need a reply`"></span></a>
       <a href="#/numbers" :aria-current="view === 'sessions' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Numbers</a>
       <a href="#/contacts" :aria-current="view === 'contacts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 0 1 0 8M22 21c0-3-1.5-5.5-4-6.5"/></svg>Contacts</a>
@@ -1073,6 +1102,75 @@ function app() {
           </div>
         </template>
       </aside>
+    </section>
+
+    <!-- Today -->
+    <section class="stack" :hidden="!(view === 'today')" aria-labelledby="h-today">
+      <div class="page-head">
+        <div><h1 id="h-today">Today</h1><p class="muted" x-text="todayLine + (me?.tz ? `, ${me.tz} time` : '')"></p></div>
+        <a class="btn push" href="#/contacts">Import contacts</a>
+        <button class="primary" type="button" @click="newCampaign" :disabled="busy">New campaign</button>
+      </div>
+      <div class="card" :hidden="!(!today)"><div class="skel" style="width:50%"></div><div class="skel"></div></div>
+      <template x-if="today">
+        <div class="stack">
+          <div class="stats">
+            <div class="card stat"><span class="l">Sent today</span><span class="v" x-text="num(today.sent)"></span><span class="d" x-text="vsYesterday"></span></div>
+            <a class="card stat" href="#/inbox" style="color:inherit;text-decoration:none"><span class="l">Replies</span><span class="v" x-text="num(today.replied)"></span><span class="d" x-text="today.needs ? `${num(today.needs)} need a reply` : 'Nothing waiting for a reply'"></span></a>
+            <div class="card stat"><span class="l">Opted out</span><span class="v" x-text="num(today.optedOut)"></span><span class="d" x-text="today.sent ? `${pct(today.optedOut, today.sent)} of sent` : 'STOP replies and ones you added'"></span></div>
+            <div class="card stat"><span class="l">Not on WhatsApp</span><span class="v" x-text="num(today.notOnWhatsApp)"></span><span class="d">Found by the check, skipped before sending</span></div>
+          </div>
+
+          <div class="today-grid">
+            <div class="card">
+              <div class="row" style="align-items:baseline"><h2>Messages per hour</h2><span class="muted small" x-text="`all numbers, ${me?.tz || 'server'} time`"></span></div>
+              <div class="hours" role="img" :aria-label="`Messages sent per hour today. ${busiest ? 'Busiest hour ' + busiest : 'Nothing sent yet'}`">
+                <template x-for="(v, i) in today.hours" :key="i">
+                  <div :class="{ on: v > 0, now: i === nowHour() }" :title="`${String(i).padStart(2, '0')}:00  ${num(v)} sent`">
+                    <b x-text="v && (i === nowHour() || v === Math.max(...today.hours)) ? num(v) : ''"></b>
+                    <i :style="`height:${v ? Math.max(3, (v / Math.max(...today.hours)) * 100) : 0}%`"></i>
+                    <span x-text="i % 3 === 0 ? String(i).padStart(2, '0') : ''"></span>
+                  </div>
+                </template>
+              </div>
+              <p class="small muted" x-text="`This hour ${num(today.hours[nowHour()])}` + (busiest ? ` · Busiest ${busiest}` : '')"></p>
+            </div>
+
+            <div class="card">
+              <div class="row"><h2>Needs a reply</h2><a class="push small" href="#/inbox">Open inbox</a></div>
+              <p class="muted small" :hidden="!(!(convs || []).some((c) => c.needs))">Every reply has been answered or marked done</p>
+              <ul class="needs-list" :hidden="!((convs || []).some((c) => c.needs))">
+                <template x-for="c in (convs || []).filter((c) => c.needs).slice(0, 5)" :key="c.phone">
+                  <li><a :href="'#/inbox/' + c.phone">
+                    <span class="row" style="flex-wrap:nowrap;gap:8px"><strong dir="auto" style="font-weight:500" x-text="convName(c)"></strong><span class="tag" :class="labelTag(c.label)" :hidden="!c.label" x-text="REPLY_LABEL[c.label]"></span><span class="mono muted push xs" x-text="when(c.created_at)"></span></span>
+                    <span class="small snip" dir="auto" style="color:var(--ink2)" x-text="c.text"></span>
+                  </a></li>
+                </template>
+              </ul>
+            </div>
+          </div>
+
+          <div class="row" style="align-items:baseline"><h2>Sending now</h2><a class="push small" href="#/campaigns">All campaigns</a></div>
+          <div class="card empty" :hidden="!(!today.campaigns.length)">
+            <strong>No campaign is sending</strong>
+            <p class="muted">Start one from Campaigns, or make a new one.</p>
+          </div>
+          <template x-for="c in today.campaigns" :key="c.id">
+            <article class="card live-camp" :aria-label="c.name">
+              <div class="stack" style="gap:12px">
+                <div class="row" style="flex-wrap:nowrap"><h2 dir="auto" x-text="c.name"></h2><span class="chip" :class="chipOf(c)[0]"><i></i><span x-text="chipOf(c)[1]"></span></span><a class="push small" :href="'#/campaign/' + c.id">Open campaign</a></div>
+                <div class="bar" role="img" :aria-label="barLabel(c)"><template x-for="s in segs(c)" :key="s.k"><div :class="'k-' + s.k" :style="`width:${s.w}%`"></div></template></div>
+                <p class="small" style="color:var(--ink2)" x-text="[`${num(c.stats.sent)} of ${num(c.stats.total)} sent`, `${num(c.stats.pending + c.stats.sending)} waiting`, c.stats.failed && `${num(c.stats.failed)} failed`, paceOf(c, c.stats.pending)?.eta && `done in about ${paceOf(c, c.stats.pending).eta}`].filter(Boolean).join(' · ')"></p>
+              </div>
+              <dl class="kv small" style="margin:0">
+                <dt>Sending from</dt><dd x-text="c.session_ids.map((id) => sessName(id)).join(', ') || '—'"></dd>
+                <dt>Pace</dt><dd x-text="paceText(c)"></dd>
+                <dt>Replies</dt><dd x-text="c.stats.sent ? `${num(c.replied)} so far, ${pct(c.replied, c.stats.sent)} of sent` : '—'"></dd>
+              </dl>
+            </article>
+          </template>
+        </div>
+      </template>
     </section>
 
     <!-- Campaigns list -->

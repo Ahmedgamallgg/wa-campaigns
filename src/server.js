@@ -11,7 +11,7 @@ import { config, configWarnings } from './config.js';
 import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
 import { aiEnabled, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman } from './ai.js';
-import { replyIntent, messageChecks, renderMessage, fillVars, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
+import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
 import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
 
@@ -343,6 +343,34 @@ app.post('/api/logout', (req, res) => {
 });
 
 app.get('/api/me', (req, res) => res.json({ ok: true, ai: aiEnabled(), tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
+
+// ---------- today ----------
+
+/** The home screen: counts since local midnight, sends per hour today, and the campaigns that are live. */
+app.get('/api/today', (req, res) => {
+  const now = Date.now();
+  // shortcut: midnight = now minus the local minutes of the day; off by an hour on a DST-change day
+  const start = Math.floor(now / 60000) * 60000 - localNow().minutes * 60000;
+  const S = new Date(start).toISOString();
+  const n = (sql, ...a) => db.prepare(sql).get(...a).n;
+  const hours = Array(24).fill(0);
+  for (const r of db.prepare(`SELECT CAST((julianday(sent_at) - julianday(?1)) * 24 AS INTEGER) AS h, COUNT(*) AS n
+    FROM recipients WHERE status = 'sent' AND sent_at >= ?1 GROUP BY h`).all(S)) if (r.h >= 0 && r.h < 24) hours[r.h] = r.n;
+  const replied = db.prepare(`SELECT COUNT(DISTINCT x.phone) AS n FROM recipients x WHERE x.campaign_id = ? AND x.status = 'sent'
+    AND EXISTS (SELECT 1 FROM replies r WHERE r.phone = x.phone AND r.direction = 'in' AND r.created_at >= x.sent_at)`);
+  res.json({
+    sent: hours.reduce((a, b) => a + b, 0),
+    // yesterday up to this time of day, so the comparison is fair mid-day
+    sentYesterday: n("SELECT COUNT(*) AS n FROM recipients WHERE status = 'sent' AND sent_at >= ? AND sent_at < ?", new Date(start - DAY_MS).toISOString(), new Date(now - DAY_MS).toISOString()),
+    replied: n("SELECT COUNT(DISTINCT phone) AS n FROM replies WHERE direction = 'in' AND created_at >= ?", S),
+    needs: n(NEEDS_REPLY),
+    optedOut: n('SELECT COUNT(*) AS n FROM optouts WHERE created_at >= ?', S),
+    notOnWhatsApp: n('SELECT COUNT(*) AS n FROM contacts WHERE on_whatsapp = 0 AND checked_at >= ?', S),
+    hours,
+    campaigns: db.prepare("SELECT * FROM campaigns WHERE status = 'running' ORDER BY id DESC").all()
+      .map((c) => ({ ...present(c), replied: replied.get(c.id).n, quiet: inQuietHours(c.quiet_start, c.quiet_end) })),
+  });
+});
 
 // ---------- sessions ----------
 
