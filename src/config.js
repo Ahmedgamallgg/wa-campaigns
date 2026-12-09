@@ -33,5 +33,6 @@ export function configWarnings() {
   if (!config.openwaApiKey) w.push('OPENWA_API_KEY not set');
   if (env.DEFAULT_COUNTRY && config.defaultCountry !== env.DEFAULT_COUNTRY.trim().toUpperCase()) w.push(`DEFAULT_COUNTRY "${env.DEFAULT_COUNTRY}" is not a country code like EG or SA, using EG`);
   if (!config.webhookToken) w.push('WEBHOOK_TOKEN not set: STOP webhook disabled');
+  if (!env.ANTHROPIC_API_KEY) w.push('ANTHROPIC_API_KEY not set: AI reply sorting and AI message review are off');
   return w;
 }

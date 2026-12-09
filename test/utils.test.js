@@ -89,3 +89,14 @@ test('replyIntent recognises the join word', () => {
   assert.equal(replyIntent('اشترك'), 'join');
   assert.equal(replyIntent('أشترك.'), 'join');
 });
+
+import { messageChecks } from '../src/utils.js';
+
+test('messageChecks flags rule problems and passes a clean message', () => {
+  assert.deepEqual(messageChecks(['أهلاً {{name}}، خصم ٢٠٪ من متجر ليلى. ابعت إلغاء لو مش عايز رسايل']), []);
+  const texts = messageChecks(['Hi {{city}} {see|look} bit.ly/x {oops', ''], { columns: [] }).map((x) => `${x.version}:${x.level}`);
+  assert.deepEqual(texts, ['1:fail', '1:warn', '1:warn', '1:warn', '2:fail']);
+  assert.deepEqual(messageChecks(['Hi {{city|there}} reply STOP'], {}), []);
+  assert.deepEqual(messageChecks(['', 'x STOP'], { hasMedia: true }), []);
+  assert.deepEqual(messageChecks(['Hi {{City}} STOP'], { columns: ['city'] }), []);
+});

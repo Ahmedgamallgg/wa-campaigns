@@ -58,7 +58,7 @@ Don't use OpenWA's `send-bulk`.
 
 ```
 wa-campaigns/
-├─ src/config.js, db.js, utils.js, openwa.js, worker.js, server.js
+├─ src/config.js, db.js, utils.js, openwa.js, worker.js, server.js, ai.js
 ├─ public/index.html
 ├─ scripts/mock-openwa.js
 ├─ Dockerfile, docker-compose.yml, .env.example, README.md
@@ -77,6 +77,7 @@ wa-campaigns/
 | `WEBHOOK_TOKEN` | — | Enables `POST /webhook/openwa/:token` |
 | `MAX_ATTEMPTS` | 3 | Per recipient, transient errors |
 | `CHECKS_PER_DAY` | 400 | WhatsApp lookups per number per day for the pre-start check |
+| `ANTHROPIC_API_KEY` | — | Turns on AI reply sorting and AI message review (`claude-opus-5-5`). Empty = AI off; everything else works |
 | `SEND_TIMEOUT_MS` | 60000 | How long a text send waits for OpenWA (media: 3×). Keep `stop_grace_period` above 3× this |
 | `SESSION_FAILURE_TRIP` | 5 | Consecutive failures before benching a session |
 | `SESSION_TRIP_MINUTES` | 30 | Bench duration |
@@ -132,6 +133,11 @@ On startup: reset any `sending` → `pending`.
 ### 7.5 Opt-outs
 - Manual add/remove in the UI; adding also flips matching `pending` recipients to `opted_out`.
 - `POST /webhook/openwa/:token` (public, timing-safe token compare): reply 200 right away; for `message.received`, not `fromMe`, not a group, where body matches `^(stop|unsubscribe|cancel|الغاء|إلغاء|ايقاف|توقف)$` (case-insensitive) → insert into optouts. Parse defensively (`data|payload|message` → `body|text`, `from|chatId`).
+
+### 7.6 AI (src/ai.js)
+Only message text goes to Anthropic, never phone numbers or names. Structured JSON output; `stop_reason` other than `end_turn`, bad JSON or an API error → the item waits for a person. Server-side fallback (`fallbacks: "default"`) re-runs a declined request on Anthropic's recommended model.
+- **Reply sorting (P11).** Webhook text that isn't an exact STOP/join word, from a phone a campaign reached (`recipients.status = 'sent'`), goes into `replies` and is classified at effort low: opt_out / complaint / wrong_number / interested / question / neutral / auto_reply / other. The first three at high confidence are opted out with reason `AI: …` (undo via `POST /api/replies/:id {action:'undo'}`); at low confidence they wait as `review`. Actions: `optout`, `undo`, `dismiss`, `retry`. AI only ever adds opt-outs.
+- **Message review (P12).** `POST /api/campaigns/:id/review`: rule checks (`messageChecks`: unmatched braces, `{{var}}` not in the list without a fallback, link shorteners, no opt-out line, over 1,000 chars), then an effort-high review per version: clear, says who is writing, has an opt-out, fits the consent source, issues, suggested text. It never rates for getting past filters and never edits the message; "Use this text" copies a suggestion into the editor for the owner to save. Stored in `campaigns.review` with `review_hash` (sha256 of the versions); Start asks for confirmation when the hash doesn't match.
 
 ## 8. REST API — see the SHARED CONTRACT in your prompt (it is authoritative).
 

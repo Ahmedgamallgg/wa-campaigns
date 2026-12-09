@@ -151,3 +151,29 @@ export function replyIntent(text) {
   if (JOIN_PHRASES.has(t)) return 'join';
   return '';
 }
+
+const SHORTENER = /\b(?:bit\.ly|tinyurl\.com|t\.co|goo\.gl|cutt\.ly|rb\.gy|is\.gd|ow\.ly|shorturl\.at|tiny\.cc|rebrand\.ly)\//i;
+const OPT_OUT_HINT = /\bstop\b|إلغاء|الغاء|ستوب|وقف/i;
+
+/**
+ * Rule checks a message gets before the AI review. Each issue: { version, level: 'fail'|'warn', text }.
+ * @param {string[]} versions message templates
+ * @param {{columns?: string[], hasMedia?: boolean}} ctx columns = imported contact fields
+ */
+export function messageChecks(versions, { columns = [], hasMedia = false } = {}) {
+  const cols = new Set(['name', ...columns.map((c) => c.toLowerCase())]);
+  const out = [];
+  versions.forEach((v, i) => {
+    const add = (level, text) => out.push({ version: i + 1, level, text });
+    if (!v.trim()) { if (!hasMedia) add('fail', 'This version is empty'); return; }
+    const masked = v.replace(/\{\{[^{}]*\}\}/g, '');
+    if ((masked.match(/\{/g) || []).length !== (masked.match(/\}/g) || []).length) add('fail', 'A { or } is unmatched, so a word choice will show up as raw text');
+    for (const [, key, fb] of v.matchAll(/\{\{\s*([^{}|]+?)\s*(\|[^{}]*)?\}\}/g)) {
+      if (!fb && !cols.has(key.toLowerCase())) add('warn', `{{${key}}} isn't in your contact list, so it will be blank. Add a fallback like {{${key}|...}}`);
+    }
+    if (SHORTENER.test(v)) add('warn', 'Short links hide where they go. Use your full website address');
+    if (!OPT_OUT_HINT.test(v)) add('warn', 'No opt-out line. Add something like "Reply STOP to stop these messages"');
+    if (v.length > 1000) add('warn', `${v.length} characters is long for WhatsApp. Aim for under 1,000`);
+  });
+  return out;
+}

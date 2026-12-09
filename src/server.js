@@ -10,7 +10,8 @@ import { readSheet } from 'read-excel-file/node';
 import { config, configWarnings } from './config.js';
 import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
-import { replyIntent, renderMessage, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
+import { aiEnabled, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman } from './ai.js';
+import { replyIntent, messageChecks, renderMessage, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
 import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
 
@@ -64,8 +65,12 @@ function present(c) {
   for (const r of statsStmt.all(c.id)) { stats[r.status] = r.n; stats.total += r.n; }
   stats.unchecked = uncheckedStmt.get(c.id, freshSince()).n;
   return { ...c, session_ids: parseJson(c.session_ids, []), alt_messages: parseJson(c.alt_messages, []),
-    alt_media: parseJson(c.alt_media, []).map(({ name, type }) => ({ name, type })), stats };
+    alt_media: parseJson(c.alt_media, []).map(({ name, type }) => ({ name, type })), stats,
+    review: parseJson(c.review, null), reviewed: c.review_hash === versionsHash(c) };
 }
+
+/** Changes whenever any message version changes, so an old review stops counting. */
+const versionsHash = (c) => crypto.createHash('sha256').update(JSON.stringify(messageList(c))).digest('hex');
 
 const getRow = (id) => db.prepare('SELECT * FROM campaigns WHERE id = ?').get(id);
 const fresh = (id) => present(getRow(id));
@@ -227,7 +232,8 @@ async function handleWebhook(body) {
   if (m.isGroup === true || m.isGroupMsg === true) return;
   const text = [m.body, m.text, m.content].find((v) => typeof v === 'string');
   const intent = replyIntent(text);
-  if (!intent) return;
+  // anything that isn't an exact STOP/join word is only kept when AI can sort it
+  if (!intent && !(aiEnabled() && text?.trim())) return;
   const join = intent === 'join';
   const ids = [m.from, m.chatId, m.author].filter((v) => typeof v === 'string');
   if (ids.some((v) => v.endsWith('@g.us'))) return;
@@ -235,6 +241,13 @@ async function handleWebhook(body) {
   if (!sender) return;
   const name = String(m.pushName ?? m.notifyName ?? m.sender?.pushName ?? '').slice(0, 200);
   const phone = await senderPhone(sender, m, body.sessionId ?? body.session ?? m.sessionId);
+  if (!intent) {
+    // only replies from people a campaign reached; private chats on the same number stay private
+    if (!phone || !db.prepare("SELECT 1 FROM recipients WHERE phone = ? AND status = 'sent' LIMIT 1").get(phone)) return;
+    const { lastInsertRowid } = db.prepare('INSERT INTO replies (phone, name, text) VALUES (?, ?, ?)').run(phone, name, text.slice(0, 2000));
+    await sortReply(Number(lastInsertRowid));
+    return;
+  }
   if (!phone) {
     // never drop an opt-out silently: keep it for a person to handle on the Opt-outs page
     db.prepare('INSERT INTO unmapped_replies (sender, intent, text, name) VALUES (?, ?, ?, ?)').run(sender.slice(0, 200), intent, text.slice(0, 500), name);
@@ -254,6 +267,34 @@ async function handleWebhook(body) {
   }
   const added = tx(() => addOptout(phone, 'STOP reply'));
   if (added) logEvent(null, 'info', `Opt-out via STOP reply: ${phone}`);
+}
+
+/** Owner-facing text for a failed AI call; the raw error goes to the server log. */
+function aiFailure(e) {
+  if (e instanceof AiNeedsHuman) return e.message;
+  console.error('AI call failed:', e.message);
+  return `AI unavailable (${e.status ? `error ${e.status}` : 'no connection'}). Try again later`;
+}
+
+/** Ask AI what a reply means. Clear opt-outs, complaints and wrong numbers are opted out (undoable); unclear ones wait for a person. */
+async function sortReply(id) {
+  const r = db.prepare("SELECT * FROM replies WHERE id = ? AND status = 'pending'").get(id);
+  if (!r) return;
+  try {
+    const out = await classifyReply(r.text);
+    const stop = STOP_LABELS.has(out.label);
+    const auto = stop && out.confidence === 'high';
+    tx(() => {
+      const added = auto ? addOptout(r.phone, `AI: ${out.label.replace('_', ' ')}`) : 0;
+      db.prepare('UPDATE replies SET label = ?, confidence = ?, reason = ?, status = ?, opted_out = ? WHERE id = ?')
+        .run(out.label, out.confidence, out.reason, stop && !auto ? 'review' : 'done', added, id);
+    });
+    logEvent(null, 'info', `AI sorted a reply from ${r.phone} as ${out.label} (${out.confidence})${auto ? ', added to opt-outs' : ''}`);
+  } catch (e) {
+    const reason = aiFailure(e);
+    db.prepare("UPDATE replies SET status = 'review', reason = ? WHERE id = ?").run(reason.slice(0, 300), id);
+    logEvent(null, 'warn', `Reply from ${r.phone} needs a person: ${reason}`);
+  }
 }
 
 // ---------- auth ----------
@@ -292,7 +333,7 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/me', (req, res) => res.json({ ok: true, tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
+app.get('/api/me', (req, res) => res.json({ ok: true, ai: aiEnabled(), tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
 
 // ---------- sessions ----------
 
@@ -412,6 +453,26 @@ app.post('/api/campaigns/:id/check', (req, res) => {
   logEvent(c.id, 'info', on ? 'Checking numbers for WhatsApp' : 'Number check stopped');
   res.json({ campaign: fresh(c.id) });
 });
+
+/** Rule checks, then (if AI is on) a recipient's-eye review. Never edits the message. */
+app.post('/api/campaigns/:id/review', h(async (req, res) => {
+  const c = req.campaign;
+  const versions = messageList(c);
+  const checks = messageChecks(versions, { columns: columnsOf(c.id), hasMedia: Boolean(c.media_path) });
+  let ai = null, aiError = '';
+  if (aiEnabled() && versions.some((v) => v.trim())) {
+    const consent = db.prepare(`SELECT k.consent, COUNT(*) AS n FROM recipients r JOIN contacts k ON k.phone = r.phone
+      WHERE r.campaign_id = ? AND k.consent != '' GROUP BY k.consent ORDER BY n DESC LIMIT 3`).all(c.id)
+      .map((x) => `${x.consent} (${x.n} people)`).join(', ');
+    try { ai = await reviewMessage(versions, { consent, attachments: mediaList(c).map((m) => m.type) }); }
+    catch (e) { aiError = aiFailure(e); }
+  }
+  // a failed AI call doesn't count as reviewed, so Start keeps warning
+  const hash = aiError ? null : versionsHash(c);
+  db.prepare('UPDATE campaigns SET review = ?, review_hash = ? WHERE id = ?').run(JSON.stringify({ at: nowIso(), checks, ai, aiError }), hash, c.id);
+  logEvent(c.id, aiError ? 'warn' : 'info', `Message reviewed: ${checks.length} rule note(s)${ai ? `. AI: ${ai.summary}` : aiError ? `. ${aiError}` : ''}`);
+  res.json({ campaign: fresh(c.id) });
+}));
 
 app.post('/api/campaigns/:id/start', (req, res) => {
   const c = req.campaign;
@@ -675,8 +736,33 @@ app.get('/api/optouts', (req, res) => {
     optouts: db.prepare(`SELECT o.phone, o.reason, o.created_at, k.name FROM optouts o
       LEFT JOIN contacts k ON k.phone = o.phone ORDER BY o.created_at DESC`).all(),
     unmapped: db.prepare('SELECT id, sender, intent, text, name, created_at FROM unmapped_replies ORDER BY id DESC LIMIT 200').all(),
+    replies: db.prepare("SELECT id, phone, name, text, label, confidence, reason, status, opted_out, created_at FROM replies WHERE status != 'dismissed' ORDER BY id DESC LIMIT 200").all(),
   });
 });
+
+/** A person's decision on an AI-sorted reply: optout · undo (remove the opt-out AI added) · dismiss · retry. */
+app.post('/api/replies/:rid', h(async (req, res) => {
+  const r = db.prepare('SELECT * FROM replies WHERE id = ?').get(int(req.params.rid, 'id', 1));
+  if (!r) throw fail(404, 'Reply not found');
+  const action = String(req.body?.action ?? '');
+  if (action === 'optout') {
+    const added = tx(() => addOptout(r.phone, 'Reply, checked by you'));
+    db.prepare("UPDATE replies SET status = 'done', opted_out = ? WHERE id = ?").run(added || r.opted_out, r.id);
+    logEvent(null, 'info', `Opt-out from a reply, checked by you: ${r.phone}`);
+  } else if (action === 'undo') {
+    if (!r.opted_out) throw fail(409, 'This reply did not add an opt-out');
+    db.prepare('DELETE FROM optouts WHERE phone = ?').run(r.phone);
+    db.prepare("UPDATE replies SET status = 'dismissed', opted_out = 0 WHERE id = ?").run(r.id);
+    logEvent(null, 'info', `AI opt-out undone: ${r.phone}`);
+  } else if (action === 'dismiss') {
+    db.prepare("UPDATE replies SET status = 'dismissed' WHERE id = ?").run(r.id);
+  } else if (action === 'retry') {
+    if (!aiEnabled()) throw fail(409, 'AI is off. Set ANTHROPIC_API_KEY to use it');
+    db.prepare("UPDATE replies SET status = 'pending', reason = '' WHERE id = ?").run(r.id);
+    await sortReply(r.id);
+  } else throw fail(400, 'Unknown action');
+  res.json({ reply: db.prepare('SELECT * FROM replies WHERE id = ?').get(r.id) });
+}));
 
 app.delete('/api/optouts/unmapped/:id', (req, res) => {
   db.prepare('DELETE FROM unmapped_replies WHERE id = ?').run(int(req.params.id, 'id', 1));

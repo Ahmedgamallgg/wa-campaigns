@@ -240,6 +240,7 @@
 const STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out'];
 const STATUS_LABEL = { pending: 'Pending', sending: 'Sending', sent: 'Sent', failed: 'Failed', invalid: 'Not on WhatsApp', opted_out: 'Opted out' };
 const RCHIP = { pending: '', sending: 'c-ok live', sent: 'c-ok', failed: 'c-bad', invalid: 'c-warn', opted_out: '' };
+const REPLY_LABEL = { opt_out: 'Wants to stop', complaint: 'Complaint', wrong_number: 'Wrong number', interested: 'Interested', question: 'Question', neutral: 'Neutral', auto_reply: 'Auto-reply', other: 'Other' };
 const MEDIA_LABEL = { image: 'Image', video: 'Video', audio: 'Audio', document: 'Document' };
 const FOOTER_EN = 'Reply STOP to unsubscribe';
 const FOOTER_AR = 'أرسل STOP لإلغاء الاشتراك';
@@ -276,9 +277,9 @@ function app() {
     authed: null, password: '', loginError: '', me: null,
     view: 'campaigns', id: null, tab: 'message', navOpen: false, menuOpen: false,
     toasts: [], busy: false, loadError: '',
-    campaigns: null, sessions: [], sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], optText: '', optReason: '',
+    campaigns: null, sessions: [], sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
     contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null,
-    refreshing: false, previewFor: '',
+    refreshing: false, previewFor: '', reviewing: false,
     campaign: null, recipients: [], page: 1, pages: 1, filteredTotal: 0, events: [], columns: [],
     statusFilter: '', form: null, dirty: false, previews: [], previewTimer: null,
     importCountry: '', importCountries: IMPORT_COUNTRIES, regionNames, countryLabel, pasteText: '', importResult: null, asDocument: false, testPhone: '', msgTab: 0, previewVersions: [], previewMedia: [],
@@ -356,7 +357,7 @@ function app() {
         const jobs = [this.loadSessions(false)]; // every view: the sidebar shows session health
         if (this.view === 'campaigns') jobs.push(this.api('GET', '/api/campaigns').then((r) => { this.campaigns = r.campaigns; }));
         else if (this.view === 'campaign') jobs.push(this.loadCampaign());
-        else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; this.unmapped = r.unmapped || []; }));
+        else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; this.unmapped = r.unmapped || []; this.replies = r.replies || []; }));
         else if (this.view === 'contacts') jobs.push(this.loadContacts());
         await Promise.all(jobs);
         this.loadError = '';
@@ -478,6 +479,7 @@ function app() {
         return;
       }
       if (name === 'start' && this.dirty && !(await this.save())) return;
+      if (name === 'start' && !this.campaign.reviewed && !confirm('This message hasn\'t been checked since it last changed. Start anyway?')) return;
       const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/${name}`));
       if (!r) return;
       if (name === 'duplicate') { this.toast('Duplicated'); location.hash = `#/campaign/${r.campaign.id}`; return; }
@@ -692,6 +694,29 @@ function app() {
     async makeJoinLink() {
       const r = await this.act(() => this.api('GET', `/api/join-link?phone=${enc(this.joinPhone)}`));
       if (r) this.join = r;
+    },
+    async replyAction(r, action) {
+      if (action === 'undo' && !confirm(`Remove ${r.phone} from opt-outs? Sadaa will be able to message them again.`)) return;
+      const ok = { optout: 'Added to opt-outs', undo: 'Opt-out removed', retry: '' }[action];
+      if (await this.act(() => this.api('POST', `/api/replies/${r.id}`, { action }), ok)) this.refresh(false);
+    },
+    replyNote(r) {
+      if (r.status === 'review') return r.label ? `Not sure. ${r.reason}` : r.reason;
+      if (r.opted_out) return 'Added to opt-outs';
+      return r.reason;
+    },
+    async reviewMessage() {
+      if (this.dirty && !(await this.save())) return;
+      this.reviewing = true;
+      try {
+        const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/review`));
+        if (r) this.campaign = r.campaign;
+      } finally { this.reviewing = false; }
+    },
+    async useSuggestion(i, text) {
+      if (!confirm(`Replace version ${i + 1} with the suggested text? You can still edit it before saving.`)) return;
+      this.msgTab = i; this.curMsg = text; this.edited(); this.schedulePreview(0);
+      this.toast('Suggestion copied into the editor. Save to keep it');
     },
     async dismissUnmapped(id) {
       if (await this.act(() => this.api('DELETE', `/api/optouts/unmapped/${id}`))) this.refresh(false);
@@ -955,6 +980,47 @@ function app() {
               </template>
             </div>
           </div>
+          <section class="card" style="padding:14px 16px;gap:10px" aria-labelledby="h-review" :aria-busy="reviewing">
+            <div class="row" style="justify-content:space-between">
+              <h2 id="h-review" style="font-size:15px">Check before sending</h2>
+              <span class="chip" :class="campaign.reviewed ? 'c-ok' : 'c-warn'" :hidden="!(campaign.review)"><i></i><span x-text="campaign.reviewed ? 'Checked' : 'Changed since check'"></span></span>
+            </div>
+            <p class="small muted" style="margin:0" x-text="me?.ai ? 'Rule checks, then Claude reads it as a customer would: is it clear, does it say who you are, can people opt out. It suggests, you decide.' : 'Rule checks for placeholders, links and an opt-out line. AI review is off until ANTHROPIC_API_KEY is set.'"></p>
+            <div><button type="button" @click="reviewMessage()" :disabled="busy || reviewing || !editable" x-text="reviewing ? 'Checking… up to a minute' : (campaign.review ? 'Check again' : 'Check message')"></button></div>
+            <template x-if="campaign.review">
+              <div class="stack" style="gap:8px">
+                <p class="alert ok" style="margin:0" :hidden="!(!campaign.review.checks.length && !campaign.review.aiError)">No rule problems found.</p>
+                <template x-for="(x, k) in campaign.review.checks" :key="k">
+                  <p class="alert" :class="x.level === 'warn' && 'warn'" style="margin:0" x-text="(versionCount > 1 ? `Version ${x.version}: ` : '') + x.text"></p>
+                </template>
+                <p class="alert warn" style="margin:0" :hidden="!(campaign.review.aiError)" x-text="`AI review didn't finish: ${campaign.review.aiError}`"></p>
+                <template x-if="campaign.review.ai">
+                  <div class="stack" style="gap:8px">
+                    <p class="small" style="margin:0" dir="auto" x-text="campaign.review.ai.summary"></p>
+                    <template x-for="(v, i) in campaign.review.ai.versions" :key="i">
+                      <div class="stack" style="gap:6px;border-top:1px solid var(--line);padding-top:8px">
+                        <b class="small" :hidden="!(campaign.review.ai.versions.length > 1)" x-text="`Version ${i + 1}`"></b>
+                        <div class="row" style="gap:6px">
+                          <template x-for="[ok, label] in [[v.clear, 'Clear'], [v.sender_identified, 'Says who you are'], [v.has_opt_out, 'Opt-out line'], [v.fits_consent, 'Fits why they signed up']]" :key="label">
+                            <span class="chip" :class="ok ? 'c-ok' : 'c-warn'"><i></i><span x-text="(ok ? '' : 'No: ') + label"></span></span>
+                          </template>
+                        </div>
+                        <ul class="small" style="margin:0;padding-inline-start:18px" :hidden="!(v.issues.length)"><template x-for="(t, k) in v.issues" :key="k"><li dir="auto" x-text="t"></li></template></ul>
+                        <template x-if="v.suggestion">
+                          <div class="stack" style="gap:6px">
+                            <span class="xs muted">Suggested version</span>
+                            <p class="small" dir="auto" style="margin:0;white-space:pre-wrap;background:var(--gray-soft);padding:8px 10px;border-radius:8px" x-text="v.suggestion"></p>
+                            <div><button type="button" class="sm" :disabled="!editable" @click="useSuggestion(i, v.suggestion)">Use this text</button></div>
+                          </div>
+                        </template>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+                <span class="xs muted" x-text="`Checked ${fmt(campaign.review.at)}`"></span>
+              </div>
+            </template>
+          </section>
           <form class="card" style="padding:14px 16px;gap:8px" @submit.prevent="testSend()">
             <label for="t-phone">Send a test to your number</label>
             <div class="row" style="flex-wrap:nowrap">
@@ -1217,6 +1283,31 @@ function app() {
     <!-- Opt-outs -->
     <section class="stack" :hidden="!(view === 'optouts')" aria-labelledby="h-optouts">
       <div class="page-head"><div><h1 id="h-optouts">Opt-outs</h1><p class="muted">These numbers are never messaged. STOP replies are added automatically when the webhook is set up.</p></div></div>
+      <section class="card flush" aria-labelledby="h-replies" :hidden="!(replies.length || me?.ai === false)">
+        <div class="card-head"><h2 id="h-replies">Replies sorted by AI</h2><span class="muted push small" x-text="(n => n ? `${num(n)} need you` : '')(replies.filter((r) => r.status === 'review').length)"></span></div>
+        <p class="small muted" style="margin:0;padding:0 16px 12px">Replies from people you messaged that aren't an exact STOP word. Clear opt-outs, complaints and wrong numbers are opted out for you and can be undone. Unclear ones wait here for you.</p>
+        <div class="empty" :hidden="!(me?.ai === false)"><strong>AI is off</strong><p class="muted">Set ANTHROPIC_API_KEY in your server settings to sort replies like "مش عايز رسايل" automatically. Exact STOP words still work without it.</p></div>
+        <div class="table-wrap" :hidden="!(replies.length)">
+          <table>
+            <thead><tr><th scope="col">From</th><th scope="col">Message</th><th scope="col">AI says</th><th scope="col">Received</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              <template x-for="r in replies" :key="r.id">
+                <tr><td><span dir="auto" x-text="r.name || 'No name'"></span> <span class="xs muted" dir="ltr" x-text="r.phone"></span></td>
+                  <td><span dir="auto" x-text="r.text"></span></td>
+                  <td><span class="chip" :class="r.status === 'review' ? 'c-warn' : r.opted_out ? 'c-bad' : 'c-info'"><i></i><span x-text="r.label ? REPLY_LABEL[r.label] : (r.status === 'pending' ? 'Sorting…' : 'Not sorted')"></span></span>
+                    <div class="xs muted" style="margin-top:4px" x-text="replyNote(r)"></div></td>
+                  <td class="muted" style="white-space:nowrap" x-text="fmt(r.created_at)"></td>
+                  <td class="t-end"><div class="row" style="flex-wrap:nowrap;gap:6px;justify-content:flex-end">
+                    <button type="button" class="sm" :hidden="!(r.status === 'review')" @click="replyAction(r, 'optout')" :disabled="busy">Opt out</button>
+                    <button type="button" class="sm" :hidden="!(r.status === 'review' && !r.label && me?.ai)" @click="replyAction(r, 'retry')" :disabled="busy">Try again</button>
+                    <button type="button" class="sm" :hidden="!(r.opted_out)" @click="replyAction(r, 'undo')" :disabled="busy">Undo opt-out</button>
+                    <button type="button" class="sm" :hidden="!(!r.opted_out)" @click="replyAction(r, 'dismiss')" :disabled="busy" x-text="r.status === 'review' ? 'Keep messaging' : 'Done'"></button>
+                  </div></td></tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
       <section class="card" aria-labelledby="h-unmapped" :hidden="!(unmapped.length)">
         <h2 id="h-unmapped" x-text="unmapped.length === 1 ? '1 reply needs a manual check' : `${num(unmapped.length)} replies need a manual check`"></h2>
         <p class="small muted" style="margin:0">WhatsApp hid these senders' numbers, so Sadaa couldn't opt them out by itself. Find the chat in WhatsApp, add the number on the left, then press Done.</p>

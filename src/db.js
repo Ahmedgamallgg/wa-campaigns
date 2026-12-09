@@ -64,6 +64,17 @@ CREATE TABLE IF NOT EXISTS unmapped_replies (
   sender TEXT NOT NULL, intent TEXT NOT NULL, text TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+-- free-text replies from people we messaged, sorted by AI (P11). Exact STOP/join words never get here.
+CREATE TABLE IF NOT EXISTS replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  phone TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
+  label TEXT, confidence TEXT, reason TEXT NOT NULL DEFAULT '',
+  -- pending: waiting for AI · done: sorted · review: a person decides · dismissed: handled
+  status TEXT NOT NULL DEFAULT 'pending',
+  opted_out INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS replies_status ON replies(status, id);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   campaign_id INTEGER, level TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL,
@@ -77,6 +88,9 @@ for (const [table, col, def] of [
   // extra versions of the message and extra attachments, rotated across recipients
   ['campaigns', 'alt_messages', "TEXT NOT NULL DEFAULT '[]'"],
   ['campaigns', 'alt_media', "TEXT NOT NULL DEFAULT '[]'"],
+  // last message review (P12) and a hash of the versions it covered
+  ['campaigns', 'review', 'TEXT'],
+  ['campaigns', 'review_hash', 'TEXT'],
 ]) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
