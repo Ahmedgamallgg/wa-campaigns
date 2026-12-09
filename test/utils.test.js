@@ -1,20 +1,40 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePhone, spin, fillVars, renderMessage, inQuietHours, mediaTypeFromMime } from '../src/utils.js';
+import { normalizePhone, parsePhone, likelyCountry, spin, fillVars, renderMessage, inQuietHours, mediaTypeFromMime } from '../src/utils.js';
 
 test('normalizePhone', () => {
-  assert.equal(normalizePhone('01012345678', '20'), '201012345678');
-  assert.equal(normalizePhone('+20 101 234 5678', '20'), '201012345678');
-  assert.equal(normalizePhone('00201012345678', '20'), '201012345678');
-  assert.equal(normalizePhone('201012345678', '20'), '201012345678');
-  assert.equal(normalizePhone('1012345678', '20'), '201012345678');
-  assert.equal(normalizePhone('2.01012345678E+11', '20'), '201012345678');
-  assert.equal(normalizePhone('٠١٠١٢٣٤٥٦٧٨', '20'), '201012345678');
-  assert.equal(normalizePhone('+447911123456', '20'), '447911123456');
-  assert.equal(normalizePhone('123', '20'), null);
-  assert.equal(normalizePhone('abc', '20'), null);
-  assert.equal(normalizePhone('', '20'), null);
-  assert.equal(normalizePhone('+1234567890123456', '20'), null);
+  assert.equal(normalizePhone('01012345678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('+20 101 234 5678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('00201012345678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('201012345678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('1012345678', 'EG'), '201012345678');
+  assert.equal(normalizePhone('2.01012345678E+11', 'EG'), '201012345678');
+  assert.equal(normalizePhone('٠١٠١٢٣٤٥٦٧٨', 'EG'), '201012345678');
+  assert.equal(normalizePhone('+447911123456', 'EG'), '447911123456');
+  assert.equal(normalizePhone('123', 'EG'), null);
+  assert.equal(normalizePhone('abc', 'EG'), null);
+  assert.equal(normalizePhone('', 'EG'), null);
+  assert.equal(normalizePhone('+1234567890123456', 'EG'), null);
+});
+
+test('parsePhone detects the country from the number', () => {
+  // with a country code: kept, whatever the default
+  assert.deepEqual(parsePhone('966501234567', 'EG'), { phone: '966501234567', country: 'SA', assumed: false });
+  assert.deepEqual(parsePhone('+971501234567', 'EG'), { phone: '971501234567', country: 'AE', assumed: false });
+  // no country code: the given country, flagged as assumed
+  assert.deepEqual(parsePhone('01012345678', 'EG'), { phone: '201012345678', country: 'EG', assumed: true });
+  assert.deepEqual(parsePhone('0501234567', 'SA'), { phone: '966501234567', country: 'SA', assumed: true });
+  // local numbers are ambiguous (0501234567 is also an Egyptian landline), so the file's country decides
+  assert.equal(parsePhone('0501234567', 'EG').phone, '20501234567');
+  assert.equal(parsePhone('01012345678', null), null);
+});
+
+test('likelyCountry picks the most common country in the list', () => {
+  assert.equal(likelyCountry(['+966501234567', '966501234568', '+201012345678', '0501234567']), 'SA');
+  assert.equal(likelyCountry(['01012345678', '01112345678'], 'EG'), 'EG');
+  assert.equal(likelyCountry([], 'AE'), 'AE');
+  // one number each from 3 countries, but the local numbers only fit Egypt
+  assert.equal(likelyCountry(['+966501234567', '00971501234567', '201212345678', '01012345678', '01112345678'], 'EG'), 'EG');
 });
 
 test('spin', () => {

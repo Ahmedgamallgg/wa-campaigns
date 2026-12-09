@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.js';
-import { db, tx, logEvent } from './db.js';
+import { db, tx, logEvent, saveCheck, freshSince } from './db.js';
 import { openwa, OpenWAError } from './openwa.js';
 import { renderMessage, localNow, inQuietHours, mediaTypeFromMime, randInt } from './utils.js';
 
@@ -54,15 +54,34 @@ export function todayCount(sessionId) {
   return db.prepare('SELECT count FROM session_daily WHERE session_id = ? AND day = ?').get(sessionId, localNow().day)?.count ?? 0;
 }
 
-export async function loadMedia(campaign) {
-  const p = campaign?.media_path;
-  if (!p) return null;
-  if (!mediaCache.has(p)) mediaCache.set(p, (await fs.readFile(p)).toString('base64'));
+/** The campaign's attachments: the main one first, then the extras. */
+export function mediaList(c) {
+  if (!c?.media_path) return [];
+  return [{ path: c.media_path, mime: c.media_mime, name: c.media_name, type: c.media_type }, ...parseIds(c.alt_media)];
+}
+
+/** The message versions: the main one first, then the extras. */
+export const messageList = (c) => [c.message, ...parseIds(c.alt_messages)];
+
+/**
+ * Which message version and attachment recipient n gets. Even split, same answer on every retry;
+ * the attachment index steps once per full round of versions so the two don't always pair up.
+ */
+export function pickVariant(c, n) {
+  const msgs = messageList(c);
+  const media = mediaList(c);
+  return { message: msgs[n % msgs.length], mediaIndex: media.length ? Math.floor(n / msgs.length) % media.length : -1 };
+}
+
+export async function loadMedia(campaign, index = 0) {
+  const m = mediaList(campaign)[index];
+  if (!m) return null;
+  if (!mediaCache.has(m.path)) mediaCache.set(m.path, (await fs.readFile(m.path)).toString('base64'));
   return {
-    base64: mediaCache.get(p),
-    mimetype: campaign.media_mime || 'application/octet-stream',
-    filename: campaign.media_name || path.basename(p),
-    type: campaign.media_type || mediaTypeFromMime(campaign.media_mime || ''),
+    base64: mediaCache.get(m.path),
+    mimetype: m.mime || 'application/octet-stream',
+    filename: m.name || path.basename(m.path),
+    type: m.type || mediaTypeFromMime(m.mime || ''),
   };
 }
 
@@ -141,6 +160,73 @@ async function tick() {
       processOne(c, rec, sid);
     }
   }
+  checkTick(byId, now);
+}
+
+/** Pre-start WhatsApp checks: same numbers, same pacing slots as sending, never during a send. */
+function checkTick(byId, now) {
+  const since = freshSince();
+  for (const c of db.prepare("SELECT * FROM campaigns WHERE checking = 1 AND status IN ('draft', 'paused') ORDER BY id").all()) {
+    // numbers already known not to be on WhatsApp need no new lookup
+    db.prepare(`UPDATE recipients SET status = 'invalid', error = 'Not on WhatsApp' WHERE campaign_id = ? AND status = 'pending'
+      AND phone IN (SELECT phone FROM contacts WHERE on_whatsapp = 0 AND checked_at >= ?)`).run(c.id, since);
+    const unchecked = (limit) => db.prepare(`SELECT r.* FROM recipients r LEFT JOIN contacts k ON k.phone = r.phone
+      WHERE r.campaign_id = ? AND r.status = 'pending' AND (k.checked_at IS NULL OR k.checked_at < ?) ORDER BY r.id LIMIT ?`)
+      .all(c.id, since, limit).filter((r) => !checking.has(r.phone));
+    if (!unchecked(checking.size + 1).length) {
+      if ([...checking.values()].includes(c.id)) continue; // last lookups still in flight
+      db.prepare('UPDATE campaigns SET checking = 0 WHERE id = ?').run(c.id);
+      const { yes, no } = db.prepare(`SELECT COALESCE(SUM(status = 'pending'), 0) AS yes, COALESCE(SUM(status = 'invalid'), 0) AS no
+        FROM recipients WHERE campaign_id = ?`).get(c.id);
+      logEvent(c.id, 'info', `Number check done: ${yes} on WhatsApp, ${no} not`);
+      continue;
+    }
+    const free = parseIds(c.session_ids).filter((sid) => {
+      const s = byId.get(sid);
+      const r = rt(sid);
+      return s && s.status === 'ready' && !s.restriction && !r.busy && (r.nextAt ?? 0) <= now && !r.benchedUntil
+        && checksToday(sid) < config.checksPerDay;
+    });
+    const recs = unchecked(checking.size + free.length);
+    free.forEach((sid, i) => {
+      const rec = recs[i];
+      if (!rec) return;
+      checking.set(rec.phone, c.id);
+      rt(sid).busy = true;
+      checkOne(c, rec, sid);
+    });
+  }
+}
+
+const checking = new Map(); // phone -> campaignId, lookups in flight so two numbers never check the same person
+
+// checks share session_daily with sends under their own key, so they never use up the send limit
+const checkKey = (sid) => `check:${sid}`;
+export const checksToday = (sid) => todayCount(checkKey(sid));
+
+async function checkOne(c, rec, sid) {
+  const r = rt(sid);
+  let gap = randInt(3, 8) * 1000;
+  try {
+    const res = await openwa.checkNumber(sid, rec.phone);
+    tx(() => {
+      saveCheck(rec.phone, !!res?.exists, typeof res?.whatsappId === 'string' ? res.whatsappId : null);
+      if (!res?.exists) db.prepare("UPDATE recipients SET status = 'invalid', error = 'Not on WhatsApp' WHERE id = ? AND status = 'pending'").run(rec.id);
+      db.prepare(`INSERT INTO session_daily (session_id, day, count) VALUES (?, ?, 1)
+        ON CONFLICT(session_id, day) DO UPDATE SET count = count + 1`).run(checkKey(sid), localNow().day);
+    });
+    r.fails = 0;
+  } catch (e) {
+    const status = e instanceof OpenWAError ? e.status : 0;
+    if (status === 429) gap = (Number(e.retryAfterSeconds) > 0 ? Number(e.retryAfterSeconds) : 600) * 1000;
+    else if ([401, 403, 404].includes(status)) bench(sid, c.id, e.message);
+    else { gap = 30000; if (++r.fails >= config.sessionFailureTrip) bench(sid, c.id, `${r.fails} failed checks in a row`); }
+    logEvent(c.id, 'warn', `Check ${rec.phone} via ${sid}: ${e.message}`);
+  } finally {
+    checking.delete(rec.phone);
+    r.busy = false;
+    r.nextAt = Math.max(r.nextAt ?? 0, Date.now() + gap);
+  }
 }
 
 function claim(campaignId, sid) {
@@ -156,7 +242,7 @@ function complete(c) {
   if (!changes) return;
   rrIndex.delete(c.id);
   batchCount.delete(c.id);
-  if (c.media_path) clearMediaCache(c.media_path);
+  for (const m of mediaList(c)) clearMediaCache(m.path);
   logEvent(c.id, 'info', 'Campaign completed');
 }
 
@@ -181,9 +267,10 @@ async function processOne(c, rec, sid) {
       return;
     }
 
+    const variant = pickVariant(c, rec.id);
     let media;
     try {
-      media = await loadMedia(c);
+      media = await loadMedia(c, variant.mediaIndex);
     } catch (e) {
       // a missing attachment would fail every recipient, so stop the campaign instead
       setRecipient(rec.id, 'pending', null);
@@ -194,8 +281,17 @@ async function processOne(c, rec, sid) {
     }
 
     let chatId = `${rec.phone}@c.us`;
-    if (c.check_numbers) {
+    const known = db.prepare('SELECT on_whatsapp, wa_id FROM contacts WHERE phone = ? AND checked_at >= ?').get(rec.phone, freshSince());
+    if (c.check_numbers && known?.on_whatsapp === 0) {
+      setRecipient(rec.id, 'invalid', 'Not on WhatsApp');
+      gap = null;
+      return;
+    }
+    if (c.check_numbers && known?.on_whatsapp === 1) {
+      if (known.wa_id?.endsWith('@c.us')) chatId = known.wa_id;
+    } else if (c.check_numbers) {
       const res = await openwa.checkNumber(sid, rec.phone);
+      saveCheck(rec.phone, !!res?.exists, typeof res?.whatsappId === 'string' ? res.whatsappId : null);
       if (!res?.exists) {
         setRecipient(rec.id, 'invalid', 'Not on WhatsApp');
         gap = randInt(2, 5) * 1000;
@@ -213,7 +309,7 @@ async function processOne(c, rec, sid) {
 
     let vars = {};
     try { vars = JSON.parse(rec.vars || '{}'); } catch {}
-    const text = renderMessage(c.message, vars);
+    const text = renderMessage(variant.message, vars);
     if (!media && !text) {
       setRecipient(rec.id, 'failed', 'Message is empty after rendering');
       gap = null;

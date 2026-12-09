@@ -15,7 +15,9 @@
     "cookie-parser": "^1.4.7",
     "csv-parse": "^7.0.3",
     "express": "^4.22.3",
+    "libphonenumber-js": "^1.13.18",
     "multer": "^2.5.0",
+    "qrcode-generator": "^2.0.4",
     "read-excel-file": "^9.3.24"
   }
 }

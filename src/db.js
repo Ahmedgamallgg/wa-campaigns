@@ -48,12 +48,43 @@ CREATE TABLE IF NOT EXISTS session_daily (
   session_id TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (session_id, day)
 );
+CREATE TABLE IF NOT EXISTS contacts (
+  phone TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '',
+  vars TEXT NOT NULL DEFAULT '{}',
+  source TEXT NOT NULL DEFAULT '',
+  consent TEXT NOT NULL DEFAULT '',
+  on_whatsapp INTEGER, wa_id TEXT, checked_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   campaign_id INTEGER, level TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 `);
+
+// columns added after the first release; CREATE TABLE IF NOT EXISTS won't add them to an existing db
+for (const [table, col, def] of [
+  ['campaigns', 'checking', 'INTEGER NOT NULL DEFAULT 0'],
+  // extra versions of the message and extra attachments, rotated across recipients
+  ['campaigns', 'alt_messages', "TEXT NOT NULL DEFAULT '[]'"],
+  ['campaigns', 'alt_media', "TEXT NOT NULL DEFAULT '[]'"],
+]) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+
+/** A WhatsApp check younger than this is trusted instead of checking again. */
+export const CHECK_FRESH_MS = 7 * 24 * 3600 * 1000;
+export const freshSince = () => new Date(Date.now() - CHECK_FRESH_MS).toISOString();
+
+/** Record a WhatsApp check result for a phone in the contact book. */
+export function saveCheck(phone, exists, waId) {
+  db.prepare(`INSERT INTO contacts (phone, on_whatsapp, wa_id, checked_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(phone) DO UPDATE SET on_whatsapp = excluded.on_whatsapp, wa_id = excluded.wa_id, checked_at = excluded.checked_at`)
+    .run(phone, exists ? 1 : 0, waId ?? null, new Date().toISOString());
+}
 
 /** Run fn inside a transaction; rolls back on throw. Not re-entrant. */
 export function tx(fn) {

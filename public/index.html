@@ -247,6 +247,10 @@ const HAS_ARABIC = /[؀-ۿ]/;
 const TABS = ['message', 'recipients', 'sending', 'activity'];
 const enc = encodeURIComponent;
 const num = (n) => (Number(n) || 0).toLocaleString();
+const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
+const countryLabel = (c, code) => (c === '??' ? 'Unknown country' : `${regionNames.of(c)} +${code}`);
+// choices for numbers written without a country code; anything else is detected from the number itself
+const IMPORT_COUNTRIES = ['EG', 'SA', 'AE', 'KW', 'QA', 'BH', 'OM', 'JO', 'LB', 'IQ', 'LY', 'SD', 'MA'];
 const hm = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 
 function toLocalInput(iso) {
@@ -273,10 +277,11 @@ function app() {
     view: 'campaigns', id: null, tab: 'message', navOpen: false, menuOpen: false,
     toasts: [], busy: false, loadError: '',
     campaigns: null, sessions: [], sessionsLoaded: false, sessionsError: '', optouts: null, optText: '', optReason: '',
+    contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null,
     refreshing: false, previewFor: '',
     campaign: null, recipients: [], page: 1, pages: 1, filteredTotal: 0, events: [], columns: [],
     statusFilter: '', form: null, dirty: false, previews: [], previewTimer: null,
-    countryCode: '', pasteText: '', importResult: null, asDocument: false, testPhone: '',
+    importCountry: '', importCountries: IMPORT_COUNTRIES, regionNames, countryLabel, pasteText: '', importResult: null, asDocument: false, testPhone: '', msgTab: 0, previewVersions: [], previewMedia: [],
     STATUSES, STATUS_LABEL, RCHIP, MEDIA_LABEL, TABS, num, hm,
 
     async init() {
@@ -314,7 +319,6 @@ function app() {
       try {
         this.me = await this.api('GET', '/api/me');
         this.authed = true;
-        this.countryCode ||= this.me.defaultCountryCode || '';
         this.route();
       } catch (e) { if (this.authed !== false) { this.authed = false; this.loginError = e.message; } }
     },
@@ -334,14 +338,14 @@ function app() {
     route() {
       const h = location.hash.slice(1) || '/campaigns';
       const m = h.match(/^\/campaign\/(\d+)/);
-      const view = m ? 'campaign' : h.startsWith('/sessions') ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : 'campaigns';
+      const view = m ? 'campaign' : h.startsWith('/sessions') ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/contacts') ? 'contacts' : 'campaigns';
       Object.assign(this, { view, loadError: '', navOpen: false, menuOpen: false });
       if (view === 'campaign') {
         this.id = +m[1];
         const saved = remember(`wa-tab-${this.id}`);
         this.tab = TABS.includes(saved) ? saved : 'message';
         // keep the old campaign/form objects: nulling them makes Alpine re-run inner bindings before x-if tears down
-        Object.assign(this, { dirty: false, statusFilter: '', page: 1, importResult: null, previews: [], previewFor: '', recipients: [], events: [] });
+        Object.assign(this, { dirty: false, msgTab: 0, statusFilter: '', page: 1, importResult: null, previews: [], previewFor: '', recipients: [], events: [] });
       }
       this.refresh(false);
     },
@@ -353,6 +357,7 @@ function app() {
         if (this.view === 'campaigns') jobs.push(this.api('GET', '/api/campaigns').then((r) => { this.campaigns = r.campaigns; }));
         else if (this.view === 'campaign') jobs.push(this.loadCampaign());
         else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; }));
+        else if (this.view === 'contacts') jobs.push(this.loadContacts());
         await Promise.all(jobs);
         this.loadError = '';
       } catch (e) {
@@ -411,14 +416,50 @@ function app() {
     },
     fillForm(c) {
       this.form = {
-        name: c.name, message: c.message, session_ids: [...(c.session_ids || [])],
+        name: c.name, message: c.message, alt_messages: [...(c.alt_messages || [])], session_ids: [...(c.session_ids || [])],
         min_delay: c.min_delay, max_delay: c.max_delay, daily_cap: c.daily_cap,
         batch_size: c.batch_size, batch_pause: c.batch_pause,
         quiet_start: c.quiet_start || '', quiet_end: c.quiet_end || '',
         check_numbers: !!c.check_numbers, scheduled_local: toLocalInput(c.scheduled_at),
       };
       this.dirty = false;
+      if (this.msgTab > this.form.alt_messages.length) this.msgTab = 0;
       this.schedulePreview();
+    },
+    // the message version being edited: 0 is the main message, the rest are extra versions
+    get curMsg() { return this.msgTab ? this.form.alt_messages[this.msgTab - 1] ?? '' : this.form.message; },
+    set curMsg(v) { if (this.msgTab) this.form.alt_messages[this.msgTab - 1] = v; else this.form.message = v; },
+    get versionCount() { return 1 + (this.form?.alt_messages.length || 0); },
+    addVersion() {
+      // start the new version from the current text, so only the differences need typing
+      this.form.alt_messages.push(this.curMsg);
+      this.msgTab = this.form.alt_messages.length;
+      this.edited(); this.schedulePreview(0);
+      this.$nextTick(() => this.$refs.msg.focus());
+    },
+    removeVersion() {
+      if (!this.msgTab) return;
+      this.form.alt_messages.splice(this.msgTab - 1, 1);
+      this.msgTab = Math.min(this.msgTab, this.form.alt_messages.length);
+      this.edited(); this.schedulePreview(0);
+    },
+    /** Wrap the selected words as a choice: {selected|} with the cursor where the alternative goes. */
+    addChoice() {
+      const ta = this.$refs.msg, v = this.curMsg;
+      const s = ta.selectionStart ?? v.length, e = ta.selectionEnd ?? v.length;
+      const picked = v.slice(s, e).trim();
+      const ins = picked ? `{${picked}|}` : (HAS_ARABIC.test(v) || !v ? '{أهلاً|مساء الخير}' : '{Hi|Hello}');
+      this.curMsg = v.slice(0, s) + ins + v.slice(e);
+      this.edited(); this.schedulePreview();
+      const at = picked ? s + ins.length - 1 : s + ins.length;
+      this.$nextTick(() => { ta.focus(); ta.setSelectionRange(at, at); });
+    },
+    /** How many different texts word choices can make, e.g. {a|b} ... {c|d|e} = 6. */
+    get choiceCount() {
+      // shortcut: counts nested choices as if they were side by side, so "up to" in the label
+      let n = 1;
+      for (const m of (this.curMsg || '').replace(/\{\{[^{}]*\}\}/g, '').matchAll(/\{([^{}]*\|[^{}]*)\}/g)) n *= m[1].split('|').length;
+      return n;
     },
     async save() {
       const { scheduled_local, check_numbers, ...rest } = this.form;
@@ -489,45 +530,57 @@ function app() {
     // message editing
     edited() { this.dirty = true; },
     insertAtCursor(text) {
-      const ta = this.$refs.msg, v = this.form.message;
+      const ta = this.$refs.msg, v = this.curMsg;
       const s = ta.selectionStart ?? v.length, e = ta.selectionEnd ?? v.length;
-      this.form.message = v.slice(0, s) + text + v.slice(e);
+      this.curMsg = v.slice(0, s) + text + v.slice(e);
       this.edited(); this.schedulePreview();
       this.$nextTick(() => { ta.focus(); ta.setSelectionRange(s + text.length, s + text.length); });
     },
     addFooter() {
-      const msg = this.form.message;
+      const msg = this.curMsg;
       if (msg.includes(FOOTER_EN) || msg.includes(FOOTER_AR)) return;
-      this.form.message = (msg.trimEnd() + '\n\n' + (HAS_ARABIC.test(msg) ? FOOTER_AR : FOOTER_EN)).trimStart();
+      this.curMsg = (msg.trimEnd() + '\n\n' + (HAS_ARABIC.test(msg) ? FOOTER_AR : FOOTER_EN)).trimStart();
       this.edited(); this.schedulePreview();
     },
     schedulePreview(delay = 400) {
       clearTimeout(this.previewTimer);
       this.previewTimer = setTimeout(async () => {
         const message = this.form?.message || '';
-        if (!message.trim()) { this.previews = []; this.previewFor = ''; return; }
-        if (message === this.previewFor) return; // avoid re-rolling spintax on every poll
-        try { this.previews = (await this.api('POST', '/api/preview', { message, campaignId: this.id })).previews; this.previewFor = message; }
+        const alts = this.form?.alt_messages || [];
+        const media = this.mediaItems.length;
+        const key = JSON.stringify([message, alts, media]);
+        if (![message, ...alts].some((m) => m.trim())) { this.previews = []; this.previewFor = ''; return; }
+        if (key === this.previewFor) return; // avoid re-rolling word choices on every poll
+        try {
+          const r = await this.api('POST', '/api/preview', { message, alts, media, campaignId: this.id });
+          Object.assign(this, { previews: r.previews, previewVersions: r.versions || [], previewMedia: r.media || [], previewFor: key });
+        }
         catch { /* preview is best-effort */ }
       }, delay);
     },
     shuffle() { this.previewFor = ''; this.schedulePreview(0); },
-    get mediaUrl() { return `/api/campaigns/${this.campaign.id}/media?v=${enc((this.campaign.media_path || '').slice(-24))}`; },
+    get mediaUrl() { return this.mediaSrc(0); },
+    mediaSrc(i) { return `/api/campaigns/${this.campaign.id}/media?i=${i}&v=${enc((this.campaign.media_path || '').slice(-24))}${this.campaign.alt_media.length}`; },
+    get mediaItems() {
+      const c = this.campaign;
+      return c?.media_path ? [{ name: c.media_name, type: c.media_type }, ...(c.alt_media || [])] : [];
+    },
 
     // attachment
-    async uploadMedia(ev) {
+    async uploadMedia(ev, add = false) {
       const file = ev.target.files[0];
       if (!file) return;
       const fd = new FormData();
       fd.append('file', file);
       if (this.asDocument) fd.append('asDocument', '1');
-      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/media`, fd), 'Attachment uploaded');
+      if (add) fd.append('add', '1');
+      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/media`, fd), add ? 'Attachment added' : 'Attachment uploaded');
       ev.target.value = '';
-      if (r) this.campaign = r.campaign;
+      if (r) { this.campaign = r.campaign; this.previewFor = ''; this.schedulePreview(0); }
     },
-    async removeMedia() {
-      const r = await this.act(() => this.api('DELETE', `/api/campaigns/${this.id}/media`), 'Attachment removed');
-      if (r) this.campaign = r.campaign;
+    async removeMedia(i = 0) {
+      const r = await this.act(() => this.api('DELETE', `/api/campaigns/${this.id}/media?i=${i}`), 'Attachment removed');
+      if (r) { this.campaign = r.campaign; this.previewFor = ''; this.schedulePreview(0); }
     },
 
     // recipients
@@ -535,14 +588,14 @@ function app() {
       const file = ev.target.files[0];
       if (!file) return;
       const fd = new FormData();
-      fd.append('countryCode', this.countryCode);
+      if (this.importCountry) fd.append('country', this.importCountry);
       fd.append('file', file);
       await this.doImport(fd);
       ev.target.value = '';
     },
     async importPaste() {
       if (!this.pasteText.trim()) return;
-      if (await this.doImport({ text: this.pasteText, countryCode: this.countryCode })) this.pasteText = '';
+      if (await this.doImport({ text: this.pasteText, country: this.importCountry })) this.pasteText = '';
     },
     async doImport(body) {
       const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/recipients`, body));
@@ -620,6 +673,26 @@ function app() {
     },
 
     // ---------- opt-outs ----------
+    async checkNumbers(on) {
+      const r = await this.act(() => this.api('POST', `/api/campaigns/${this.id}/check`, { on }));
+      if (r) this.campaign = r.campaign;
+    },
+    get checkEta() {
+      // one check every ~5 s per number, limited by how many numbers the campaign uses
+      const n = Math.max(1, this.campaign?.session_ids.length || 1);
+      const min = Math.ceil((this.campaign?.stats.unchecked || 0) * 5.5 / n / 60);
+      return min < 60 ? `about ${min || 1} min` : `about ${Math.round(min / 60 * 10) / 10} hours`;
+    },
+    async loadContacts() {
+      const q = new URLSearchParams({ q: this.contactQ.trim(), page: this.contactPage });
+      const r = await this.api('GET', `/api/contacts?${q}`);
+      Object.assign(this, { contacts: r.contacts, contactTotal: r.total, contactPages: r.pages, contactPage: r.page });
+    },
+    searchContacts() { this.contactPage = 1; this.act(() => this.loadContacts()); },
+    async makeJoinLink() {
+      const r = await this.act(() => this.api('GET', `/api/join-link?phone=${enc(this.joinPhone)}`));
+      if (r) this.join = r;
+    },
     async addOptouts() {
       if (!this.optText.trim()) return;
       const r = await this.act(() => this.api('POST', '/api/optouts', { text: this.optText, reason: this.optReason || undefined }));
@@ -674,6 +747,7 @@ function app() {
     <nav class="nav" aria-label="Main">
       <a href="#/campaigns" x-ref="firstNav" :aria-current="['campaigns','campaign'].includes(view) && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>Campaigns</a>
       <a href="#/sessions" :aria-current="view === 'sessions' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Sessions</a>
+      <a href="#/contacts" :aria-current="view === 'contacts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 0 1 0 8M22 21c0-3-1.5-5.5-4-6.5"/></svg>Contacts</a>
       <a href="#/optouts" :aria-current="view === 'optouts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Opt-outs</a>
     </nav>
     <section class="health" aria-label="Session health">
@@ -794,39 +868,53 @@ function app() {
               <input id="c-name" dir="auto" x-model="form.name">
             </div>
             <div class="field">
-              <label for="c-msg">Message</label>
+              <label for="c-msg" x-text="versionCount > 1 ? `Message · version ${msgTab + 1} of ${versionCount}` : 'Message'"></label>
+              <div class="seg" role="group" aria-label="Message versions" :hidden="!(versionCount > 1 || editable)">
+                <template x-for="i in versionCount" :key="i">
+                  <button type="button" :aria-pressed="msgTab === i - 1" @click="msgTab = i - 1" x-text="`Version ${i}`"></button>
+                </template>
+                <button type="button" @click="addVersion()" :hidden="!(editable && versionCount < 5)" title="Copies this version so you only change what's different">+ Another version</button>
+              </div>
               <div class="composer">
                 <div class="toolbar" role="group" aria-label="Insert into message">
                   <span class="xs muted" style="margin-inline-end:4px">Insert</span>
                   <template x-for="col in columns" :key="col">
                     <button type="button" class="var" dir="auto" @click="insertAtCursor('{{' + col + '}}')" x-text="'{{' + col + '}}'"></button>
                   </template>
-                  <button type="button" class="var dashed" @click="insertAtCursor('{Hi|Hello|Hey}')" aria-label="Insert spintax example">{ Spintax }</button>
+                  <button type="button" class="var dashed" @click="addChoice()" title="Select a word first to give it alternatives">+ Word choices</button>
                   <button type="button" class="ghost sm push" @click="addFooter()">+ STOP footer</button>
                 </div>
-                <textarea id="c-msg" dir="auto" x-ref="msg" x-model="form.message" @input="edited(); schedulePreview()" aria-describedby="msg-hint"></textarea>
+                <textarea id="c-msg" dir="auto" x-ref="msg" x-model="curMsg" @input="edited(); schedulePreview()" aria-describedby="msg-hint msg-versions"></textarea>
               </div>
-              <p id="msg-hint" class="xs muted" x-text="columns.length ? '{{name|friend}} uses a fallback when empty · {Hi|Hello} picks one at random per person' : 'Import recipients to insert their columns, like {{name}}. {Hi|Hello} picks one at random per person.'"></p>
+              <div class="row" id="msg-versions">
+                <span class="xs muted" x-text="[versionCount > 1 && `${versionCount} versions, each sent to an equal share of people`, choiceCount > 1 && `this version has up to ${num(choiceCount)} wordings`].filter(Boolean).join(' · ')"></span>
+                <button type="button" class="ghost sm danger push" :hidden="!(editable && msgTab)" @click="removeVersion()" x-text="`Remove version ${msgTab + 1}`"></button>
+              </div>
+              <p id="msg-hint" class="xs muted">Select a word and press Word choices to give it alternatives, like <span dir="rtl">{أهلاً|مساء الخير}</span>. Each person gets one at random.</p>
               <details>
-                <summary>How variables and spintax work</summary>
-                <p class="small muted"><code>{{name}}</code> is replaced by the recipient's "name" column. <code>{{name|friend}}</code> uses "friend" when it is empty.
-                  <code>{Hi|Hello|Hey}</code> picks one option at random per message, so messages are not identical. The footer button adds an opt-out line in Arabic when the message is Arabic.</p>
+                <summary>How fields, word choices and versions work</summary>
+                <p class="small muted"><code>{{name}}</code> is replaced by the person's "name" column, and <code>{{name|friend}}</code> uses "friend" when it is empty.
+                  <code>{Hi|Hello|Hey}</code> picks one of the words for each person. Versions are whole alternative messages: Sadaa splits people evenly between them, which is useful to see which one gets more replies.
+                  None of this stops WhatsApp from banning a number. Blocks and reports do that, so keep the opt-out line in every version.</p>
               </details>
             </div>
             <div class="field">
               <span style="font-weight:600;font-size:13px">Attachment</span>
               <input type="file" hidden x-ref="mediaInput" @change="uploadMedia($event)">
-              <template x-if="campaign.media_path">
+              <input type="file" hidden x-ref="mediaAdd" @change="uploadMedia($event, true)">
+              <template x-for="(m, i) in mediaItems" :key="i + m.name">
                 <div class="attach">
                   <span class="attach-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg></span>
-                  <span class="attach-name"><b dir="auto" x-text="campaign.media_name"></b><span class="xs muted" x-text="`${MEDIA_LABEL[campaign.media_type] || campaign.media_type} · the message becomes the caption`"></span></span>
+                  <span class="attach-name"><b dir="auto" x-text="m.name"></b><span class="xs muted" x-text="`${MEDIA_LABEL[m.type] || m.type} · the message becomes the caption`"></span></span>
                   <span class="row">
-                    <a class="btn sm" :href="mediaUrl" target="_blank" rel="noopener">Preview</a>
-                    <button type="button" class="sm" @click="$refs.mediaInput.click()" :disabled="busy">Replace</button>
-                    <button type="button" class="sm danger" @click="removeMedia()" :disabled="busy">Remove</button>
+                    <a class="btn sm" :href="mediaSrc(i)" target="_blank" rel="noopener">Preview</a>
+                    <button type="button" class="sm" :hidden="!(i === 0)" @click="$refs.mediaInput.click()" :disabled="busy || !editable">Replace</button>
+                    <button type="button" class="sm danger" @click="removeMedia(i)" :disabled="busy || !editable">Remove</button>
                   </span>
                 </div>
               </template>
+              <p class="xs muted" style="margin:0" :hidden="!(mediaItems.length > 1)" x-text="`${mediaItems.length} attachments, each sent to an equal share of people`"></p>
+              <div class="row" :hidden="!(mediaItems.length && mediaItems.length < 5 && editable)"><button type="button" class="sm" @click="$refs.mediaAdd.click()" :disabled="busy">+ Another attachment</button></div>
               <template x-if="!campaign.media_path">
                 <div class="attach dashed">
                   <span class="attach-name"><b>No attachment</b><span class="xs muted">Optional: an image, video, audio or document.</span></span>
@@ -847,16 +935,17 @@ function app() {
         <aside class="aside-col sticky" aria-label="Preview">
           <div class="row" style="justify-content:space-between">
             <h2>Preview</h2>
-            <button type="button" class="sm" @click="shuffle()" :disabled="!form.message.trim()">Shuffle</button>
+            <button type="button" class="sm" @click="shuffle()" :disabled="!previews.length">Shuffle</button>
           </div>
           <div class="phone">
-            <div class="chat-head"><span class="av"></span><span style="display:flex;flex-direction:column"><b>Recipient</b><span class="xs" style="color:#C7D7D1">3 sample variations</span></span></div>
+            <div class="chat-head"><span class="av"></span><span style="display:flex;flex-direction:column"><b>Recipient</b><span class="xs" style="color:#C7D7D1" x-text="`${previews.length || 3} samples`"></span></span></div>
             <div class="chat-body" aria-live="polite" aria-label="Three sample variations">
               <p class="chat-empty small" :hidden="!(!previews.length)">Type a message to see three sample variations as recipients will get them.</p>
               <template x-for="(p, i) in previews" :key="i">
                 <div class="bubble" dir="auto">
-                  <template x-if="campaign.media_path && campaign.media_type === 'image'"><img :src="mediaUrl" :alt="campaign.media_name"></template>
-                  <div class="media" :hidden="!(campaign.media_path && campaign.media_type !== 'image')" dir="auto" x-text="`${MEDIA_LABEL[campaign.media_type] || 'File'}: ${campaign.media_name}`"></div>
+                  <div class="xs muted" dir="ltr" :hidden="!(versionCount > 1 || mediaItems.length > 1)" x-text="[versionCount > 1 && `Version ${(previewVersions[i] ?? 0) + 1}`, mediaItems.length > 1 && `attachment ${(previewMedia[i] ?? 0) + 1}`].filter(Boolean).join(' · ')"></div>
+                  <template x-if="mediaItems[previewMedia[i] ?? 0]?.type === 'image'"><img :src="mediaSrc(previewMedia[i] ?? 0)" :alt="mediaItems[previewMedia[i] ?? 0].name"></template>
+                  <div class="media" :hidden="!(mediaItems.length && mediaItems[previewMedia[i] ?? 0]?.type !== 'image')" dir="auto" x-text="mediaItems.length ? `${MEDIA_LABEL[mediaItems[previewMedia[i] ?? 0]?.type] || 'File'}: ${mediaItems[previewMedia[i] ?? 0]?.name}` : ''"></div>
                   <div class="text" x-text="p"></div>
                   <div class="time" dir="ltr" x-text="hm(Date.now())"></div>
                 </div>
@@ -879,8 +968,6 @@ function app() {
           <h2 id="h-add">Add recipients</h2>
           <div class="split">
             <div class="main-col stack" style="flex:1 1 260px;gap:12px">
-              <div class="field"><label for="c-cc">Default country code</label>
-                <input id="c-cc" inputmode="numeric" x-model="countryCode" style="max-width:120px"></div>
               <div class="field"><span style="font-weight:600;font-size:13px">Import a file (.xlsx, .csv, .txt)</span>
                 <input type="file" hidden x-ref="importInput" accept=".xlsx,.csv,.txt" @change="importFile($event)">
                 <div><button type="button" @click="$refs.importInput.click()" :disabled="busy">Choose file…</button></div>
@@ -892,7 +979,31 @@ function app() {
               <div><button type="button" @click="importPaste()" :disabled="busy || !pasteText.trim()">Add numbers</button></div>
             </div>
           </div>
-          <p class="alert ok" aria-live="polite" :hidden="!(importResult)" x-text="importResult && `Added ${num(importResult.added)} · ${num(importResult.duplicates)} duplicates · ${num(importResult.invalid)} invalid · ${num(importResult.optedOut)} opted out` + (importResult.columns?.length ? `. Columns: ${importResult.columns.join(', ')}` : '')"></p>
+          <div class="alert ok stack" style="gap:6px" aria-live="polite" :hidden="!(importResult)">
+            <p style="margin:0" x-text="importResult && `Added ${num(importResult.added)} · ${num(importResult.duplicates)} duplicates · ${num(importResult.invalid)} not valid · ${num(importResult.optedOut)} opted out` + (importResult.notOnWhatsapp ? ` · ${num(importResult.notOnWhatsapp)} already known not on WhatsApp` : '') + (importResult.columns?.length ? `. Columns: ${importResult.columns.join(', ')}` : '')"></p>
+            <p style="margin:0" x-show="importResult?.countries?.length" x-text="importResult && 'Countries: ' + importResult.countries.map((c) => `${countryLabel(c.country, c.callingCode)} ${num(c.count)}`).join(', ')"></p>
+            <p style="margin:0" x-show="importResult?.assumed?.count" x-text="importResult && `${num(importResult.assumed.count)} numbers had no country code, so Sadaa used ${countryLabel(importResult.assumed.country, importResult.assumed.callingCode)}. If that's wrong, use Clear unsent, pick the country below and import again.`"></p>
+          </div>
+          <div class="field" style="max-width:320px"><label for="c-country">Numbers with no country code, like 01012345678</label>
+            <select id="c-country" x-model="importCountry">
+              <option value="">Work it out from the list</option>
+              <template x-for="c in importCountries" :key="c"><option :value="c" x-text="regionNames.of(c)"></option></template>
+            </select>
+            <p class="xs muted">Numbers written with + or a country code keep their own country.</p></div>
+        </section>
+
+        <section class="card" aria-labelledby="h-check" :hidden="!(campaign.stats.total)">
+          <div class="row">
+            <h2 id="h-check">Check numbers for WhatsApp</h2>
+            <span class="push small muted" aria-live="polite" x-text="campaign.checking ? (campaign.stats.unchecked ? `Checking · ${num(campaign.stats.unchecked)} left · ${checkEta}` : 'Finishing') : campaign.stats.unchecked ? `${num(campaign.stats.unchecked)} not checked yet` : 'All checked'"></span>
+          </div>
+          <p class="small" style="margin:0" x-text="`${num(campaign.stats.pending - campaign.stats.unchecked)} on WhatsApp · ${num(campaign.stats.invalid)} not on WhatsApp`"></p>
+          <p class="xs muted" style="margin:0">Sadaa looks numbers up slowly, a few seconds apart, from the numbers picked on the Sending tab, so the list isn't checked in one burst. Numbers not on WhatsApp are skipped. A check stays good for 7 days.</p>
+          <div class="row" :hidden="!(editable)">
+            <button type="button" class="primary" :hidden="!(!campaign.checking && campaign.stats.unchecked)" @click="checkNumbers(true)" :disabled="busy || !campaign.session_ids.length" x-text="`Check ${num(campaign.stats.unchecked)} numbers`"></button>
+            <button type="button" :hidden="!(campaign.checking)" @click="checkNumbers(false)" :disabled="busy">Stop checking</button>
+            <span class="xs muted" :hidden="!(!campaign.session_ids.length)">Pick a number on the Sending tab first</span>
+          </div>
         </section>
 
         <section class="card flush" aria-labelledby="h-rtable">
@@ -1048,6 +1159,58 @@ function app() {
       </div>
     </section>
 
+    <!-- Contacts -->
+    <section class="stack" :hidden="!(view === 'contacts')" aria-labelledby="h-contacts">
+      <div class="page-head"><div><h1 id="h-contacts">Contacts</h1><p class="muted">Everyone you've imported or who joined through your link, with the details from your files. Kept in Sadaa only, not on your phone.</p></div></div>
+      <div class="split">
+        <section class="card main-col" style="flex:1 1 300px" aria-labelledby="h-join">
+          <h2 id="h-join">Join link</h2>
+          <p class="small muted" style="margin:0">Put this QR code at your counter or on your page. Customers scan it and send you <span dir="rtl">اشترك</span>, which adds them here as having asked to hear from you. The webhook must be set up for this to work.</p>
+          <div class="field"><label for="j-phone">Your WhatsApp number</label>
+            <select id="j-phone" x-model="joinPhone" @change="join = null">
+              <option value="">Pick a number</option>
+              <template x-for="s in sessions.filter((x) => x.phone)" :key="s.id"><option :value="s.phone" x-text="`${s.name || s.id} · ${phone(s.phone)}`"></option></template>
+            </select></div>
+          <div><button type="button" class="primary" @click="makeJoinLink()" :disabled="busy || !joinPhone">Make link</button></div>
+          <div class="stack" style="gap:8px" :hidden="!(join)">
+            <div style="width:200px;height:200px;background:#fff" x-html="join?.svg || ''" role="img" aria-label="QR code for the join link"></div>
+            <input readonly dir="ltr" :value="join?.link || ''" @focus="$event.target.select()" aria-label="Join link">
+            <div class="row"><button type="button" class="sm" @click="navigator.clipboard.writeText(join.link).then(() => toast('Link copied'))">Copy link</button></div>
+          </div>
+        </section>
+        <section class="card flush main-col" style="flex:2 1 460px" aria-labelledby="h-clist">
+          <div class="card-head">
+            <h2 id="h-clist">People</h2>
+            <form class="row push" role="search" @submit.prevent="searchContacts()"><input type="search" aria-label="Search name or number" placeholder="Search" x-model="contactQ" style="width:200px"><button type="submit" class="sm">Search</button></form>
+          </div>
+          <div class="card" style="border:0" :hidden="!(contacts === null)"><div class="skel"></div><div class="skel" style="width:70%"></div></div>
+          <div class="empty" :hidden="!(contacts && !contacts.length)"><strong x-text="contactQ ? 'Nobody matches' : 'No contacts yet'"></strong><p class="muted" x-text="contactQ ? 'Try part of the name or number.' : 'Import a list into a campaign, or share your join link.'"></p></div>
+          <div class="table-wrap" :hidden="!(contacts?.length)">
+            <table>
+              <thead><tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">WhatsApp</th><th scope="col">From</th><th scope="col" class="t-end">Sent</th><th scope="col">Last message</th></tr></thead>
+              <tbody>
+                <template x-for="k in (contacts || [])" :key="k.phone">
+                  <tr>
+                    <td><span dir="auto" x-text="k.name || '·'"></span> <span class="chip xs" :hidden="!(k.opted_out)">Opted out</span></td>
+                    <td class="num" dir="ltr" style="white-space:nowrap" x-text="phone(k.phone)"></td>
+                    <td class="small" x-text="k.on_whatsapp === 1 ? 'Yes' : k.on_whatsapp === 0 ? 'No' : 'Not checked'"></td>
+                    <td class="small muted"><span dir="auto" x-text="k.consent === 'join link' ? 'Joined by link' : k.source"></span></td>
+                    <td class="num t-end" x-text="num(k.sent)"></td>
+                    <td class="muted small" style="white-space:nowrap" x-text="k.last_sent ? fmt(k.last_sent) : 'Never'"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <div class="row" style="padding:12px 16px" :hidden="!(contactPages > 1)">
+            <span class="small muted" x-text="`${num(contactTotal)} people · page ${contactPage} of ${contactPages}`"></span>
+            <button type="button" class="sm push" :disabled="busy || contactPage <= 1" @click="contactPage--; act(() => loadContacts())">Previous</button>
+            <button type="button" class="sm" :disabled="busy || contactPage >= contactPages" @click="contactPage++; act(() => loadContacts())">Next</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
     <!-- Opt-outs -->
     <section class="stack" :hidden="!(view === 'optouts')" aria-labelledby="h-optouts">
       <div class="page-head"><div><h1 id="h-optouts">Opt-outs</h1><p class="muted">These numbers are never messaged. STOP replies are added automatically when the webhook is set up.</p></div></div>
@@ -1067,7 +1230,7 @@ function app() {
               <thead><tr><th scope="col">Phone</th><th scope="col">Reason</th><th scope="col">Added</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
               <tbody>
                 <template x-for="o in (optouts || [])" :key="o.phone">
-                  <tr><td class="num" dir="ltr" style="white-space:nowrap" x-text="phone(o.phone)"></td><td><span dir="auto" x-text="o.reason || ''"></span></td><td class="muted" style="white-space:nowrap" x-text="fmt(o.created_at)"></td>
+                  <tr><td><span class="num" dir="ltr" style="white-space:nowrap" x-text="phone(o.phone)"></span> <span class="muted small" dir="auto" :hidden="!(o.name)" x-text="o.name"></span></td><td><span dir="auto" x-text="o.reason || ''"></span></td><td class="muted" style="white-space:nowrap" x-text="fmt(o.created_at)"></td>
                     <td class="t-end"><button type="button" class="sm danger" @click="removeOptout(o.phone)" :aria-label="'Remove +' + o.phone">Remove</button></td></tr>
                 </template>
               </tbody>

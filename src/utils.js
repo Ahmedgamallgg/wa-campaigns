@@ -1,3 +1,4 @@
+import { parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import { config } from './config.js';
 
 /** Resolve spintax {a|b|c}, innermost first, without touching {{var}}. */
@@ -29,8 +30,13 @@ export function renderMessage(text, vars, rnd) {
   return spin(fillVars(text, vars), rnd).replace(/[ \t]+$/gm, '').trim();
 }
 
-/** Normalize to international digits, or null if invalid. */
-export function normalizePhone(raw, cc = config.defaultCountryCode) {
+/**
+ * Read a phone number and work out its country from the number itself.
+ * Numbers written with + or 00, or that are valid with a country code already in front, keep it.
+ * Only numbers with no country code (like 01012345678) get `country` (ISO code, e.g. 'EG').
+ * @returns {{ phone: string, country: string|undefined, assumed: boolean } | null}
+ */
+export function parsePhone(raw, country = config.defaultCountry) {
   if (raw === null || raw === undefined) return null;
   let s = String(raw).trim();
   if (!s) return null;
@@ -44,13 +50,51 @@ export function normalizePhone(raw, cc = config.defaultCountryCode) {
   s = s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
   const plus = s.startsWith('+');
   let d = s.replace(/\D/g, '');
-  if (!d) return null;
-  cc = String(cc || '').replace(/\D/g, '');
-  if (d.startsWith('00')) d = d.slice(2);
-  else if (!plus && d.startsWith('0')) d = cc + d.slice(1);
-  else if (!plus && cc && !d.startsWith(cc) && d.length <= 10) d = cc + d;
-  return d.length >= 8 && d.length <= 15 ? d : null;
+  if (!d || d.length > 17) return null;
+  const out = (p, assumed) => ({ phone: p.number.slice(1), country: p.country, assumed });
+  if (plus || d.startsWith('00')) {
+    // written as international: trust it if the length fits that country (metadata can lag new ranges)
+    const p = parsePhoneNumberFromString(`+${plus ? d : d.slice(2)}`);
+    return p?.isPossible() ? out(p, false) : null;
+  }
+  if (!d.startsWith('0')) {
+    const p = parsePhoneNumberFromString(`+${d}`);
+    if (p?.isValid()) return out(p, false);
+  }
+  if (country) {
+    const p = parsePhoneNumberFromString(d, country);
+    if (p?.isValid()) return out(p, true);
+  }
+  return null;
 }
+
+/** International digits without +, or null if the number isn't valid. */
+export function normalizePhone(raw, country = config.defaultCountry) {
+  return parsePhone(raw, country)?.phone ?? null;
+}
+
+/**
+ * The country to assume for numbers without a country code: the one under which most of those
+ * numbers are valid, trying the countries already in the list (most common first), then `fallback`.
+ */
+export function likelyCountry(raws, fallback = config.defaultCountry) {
+  const seen = new Map();
+  const local = [];
+  for (const r of raws) {
+    const c = parsePhone(r, null)?.country;
+    if (c) seen.set(c, (seen.get(c) || 0) + 1);
+    else local.push(r);
+  }
+  const candidates = new Set([...[...seen].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([c]) => c), fallback]);
+  let best = fallback, n = 0;
+  for (const c of candidates) {
+    const k = local.reduce((sum, r) => sum + (parsePhone(r, c) ? 1 : 0), 0);
+    if (k > n) { best = c; n = k; } // ties keep the earlier (more common) country
+  }
+  return best;
+}
+
+export { isSupportedCountry, getCountryCallingCode } from 'libphonenumber-js/max';
 
 /** Local time parts in config.tz. */
 export function localNow(date = new Date(), tz = config.tz) {

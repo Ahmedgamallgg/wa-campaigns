@@ -73,9 +73,10 @@ wa-campaigns/
 | `OPENWA_URL` | `http://openwa:2785` | |
 | `OPENWA_API_KEY` | — | From OpenWA `data/.api-key` |
 | `TZ` | `Africa/Cairo` | Daily caps and quiet hours |
-| `DEFAULT_COUNTRY_CODE` | `20` | `01012345678` → `201012345678` |
+| `DEFAULT_COUNTRY` | `EG` | Country for numbers with no country code when the file has no hint. Otherwise each number's country is detected from the number, and local numbers get the file's most common country |
 | `WEBHOOK_TOKEN` | — | Enables `POST /webhook/openwa/:token` |
 | `MAX_ATTEMPTS` | 3 | Per recipient, transient errors |
+| `CHECKS_PER_DAY` | 400 | WhatsApp lookups per number per day for the pre-start check |
 | `SESSION_FAILURE_TRIP` | 5 | Consecutive failures before benching a session |
 | `SESSION_TRIP_MINUTES` | 30 | Bench duration |
 | `MAX_UPLOAD_MB` | 64 | |

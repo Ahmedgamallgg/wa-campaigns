@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseCsv } from 'csv-parse/sync';
 import { readSheet } from 'read-excel-file/node';
 import { config, configWarnings } from './config.js';
-import { db, tx, logEvent } from './db.js';
-import { renderMessage, normalizePhone, mediaTypeFromMime } from './utils.js';
+import { db, tx, logEvent, freshSince } from './db.js';
+import qrcode from 'qrcode-generator';
+import { renderMessage, normalizePhone, parsePhone, likelyCountry, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
-import { getSessions, getRuntime, resetSession, loadMedia, clearMediaCache, todayCount, startWorker } from './worker.js';
+import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker } from './worker.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MEDIA_DIR = path.join(config.dataDir, 'media');
@@ -20,6 +21,9 @@ const PAGE_SIZE = 50;
 const RECIPIENT_STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out'];
 const PHONE_ALIASES = ['phone', 'number', 'mobile', 'whatsapp', 'tel', 'رقم', 'الرقم', 'موبايل', 'هاتف'];
 const STOP_RE = /^(stop|unsubscribe|cancel|الغاء|إلغاء|ايقاف|توقف)$/i;
+const JOIN_WORD = 'اشترك';
+const JOIN_RE = /^(اشترك|اشتراك|join|subscribe)$/i;
+const NAME_KEYS = /^(name|full ?name|first ?name|customer|client|الاسم|اسم|اسم العميل)$/i;
 
 const app = express();
 // only trust X-Forwarded-For from private-network proxies (Traefik on the Docker network), so the login lockout can't be dodged by a forged header
@@ -54,10 +58,15 @@ function int(v, field, min, max = 1e9) {
 }
 
 const statsStmt = db.prepare('SELECT status, COUNT(*) AS n FROM recipients WHERE campaign_id = ? GROUP BY status');
+// pending recipients whose WhatsApp check is missing or older than a week
+const uncheckedStmt = db.prepare(`SELECT COUNT(*) AS n FROM recipients r LEFT JOIN contacts k ON k.phone = r.phone
+  WHERE r.campaign_id = ? AND r.status = 'pending' AND (k.checked_at IS NULL OR k.checked_at < ?)`);
 function present(c) {
   const stats = { total: 0, pending: 0, sending: 0, sent: 0, failed: 0, invalid: 0, opted_out: 0 };
   for (const r of statsStmt.all(c.id)) { stats[r.status] = r.n; stats.total += r.n; }
-  return { ...c, session_ids: parseJson(c.session_ids, []), stats };
+  stats.unchecked = uncheckedStmt.get(c.id, freshSince()).n;
+  return { ...c, session_ids: parseJson(c.session_ids, []), alt_messages: parseJson(c.alt_messages, []),
+    alt_media: parseJson(c.alt_media, []).map(({ name, type }) => ({ name, type })), stats };
 }
 
 const getRow = (id) => db.prepare('SELECT * FROM campaigns WHERE id = ?').get(id);
@@ -99,12 +108,12 @@ function cellStr(c) {
 }
 
 /** rows (array of arrays) -> { entries: [{raw, vars}], columns } */
-function rowsToEntries(rows, cc) {
+function rowsToEntries(rows) {
   rows = rows.map((r) => (Array.isArray(r) ? r.map(cellStr) : [])).filter((r) => r.some((c) => c !== ''));
   if (!rows.length) return { entries: [], columns: [] };
   const first = rows[0].map((c) => c.toLowerCase());
   // A data row has at least one phone-looking cell; a header row has none (or names a phone alias)
-  const hasHeader = first.some((c) => PHONE_ALIASES.includes(c)) || !first.some((c) => normalizePhone(c, cc));
+  const hasHeader = first.some((c) => PHONE_ALIASES.includes(c)) || !first.some((c) => normalizePhone(c));
   const width = Math.max(...rows.map((r) => r.length));
   const headers = Array.from({ length: width }, (_, i) => (hasHeader && first[i]) || `col${i + 1}`);
   let phoneIdx = 0;
@@ -129,12 +138,12 @@ function detectDelimiter(text) {
   return counts[0][1] > 0 ? counts[0][0] : ',';
 }
 
-async function parseUpload(file, cc) {
+async function parseUpload(file) {
   const ext = path.extname(file.originalname || '').toLowerCase();
   if (ext === '.xlsx') {
     let rows;
     try { rows = await readSheet(file.buffer); } catch (e) { throw fail(400, `Could not read Excel file: ${e.message}`); }
-    return rowsToEntries(rows, cc);
+    return rowsToEntries(rows);
   }
   if (ext === '.csv' || ext === '.txt') {
     const text = file.buffer.toString('utf8');
@@ -142,7 +151,7 @@ async function parseUpload(file, cc) {
     try {
       rows = parseCsv(text, { delimiter: detectDelimiter(text), bom: true, relax_column_count: true, relax_quotes: true, skip_empty_lines: true });
     } catch (e) { throw fail(400, `Could not parse CSV: ${e.message}`); }
-    return rowsToEntries(rows, cc);
+    return rowsToEntries(rows);
   }
   throw fail(400, 'Unsupported file type (use .xlsx, .csv or .txt)');
 }
@@ -178,16 +187,30 @@ function handleWebhook(body) {
   if (m.fromMe === true || m.fromMe === 'true' || m.id?.fromMe === true) return;
   if (m.isGroup === true || m.isGroupMsg === true) return;
   const text = [m.body, m.text, m.content].find((v) => typeof v === 'string');
-  if (!text || !STOP_RE.test(text.trim().replace(/[.!?؟\s]+$/, ''))) return;
+  const word = text?.trim().replace(/[.!?؟\s]+$/, '') ?? '';
+  const join = JOIN_RE.test(word);
+  if (!join && !STOP_RE.test(word)) return;
   const ids = [m.from, m.chatId, m.author].filter((v) => typeof v === 'string');
   if (ids.some((v) => v.endsWith('@g.us'))) return;
   const sender = ids[0];
   if (!sender) return;
   const [user, domain = 'c.us'] = sender.split('@');
   // @lid and other ids are not phone numbers; can't map them to a recipient
-  if (domain !== 'c.us' && domain !== 's.whatsapp.net') { logEvent(null, 'warn', `STOP reply from unmappable id ${sender.slice(0, 100)}`); return; }
+  if (domain !== 'c.us' && domain !== 's.whatsapp.net') { logEvent(null, 'warn', `${join ? 'Join' : 'STOP'} message from unmappable id ${sender.slice(0, 100)}`); return; }
   const phone = user.split(':')[0].replace(/\D/g, '');
   if (phone.length < 8 || phone.length > 15) return;
+  if (join) {
+    const name = String(m.pushName ?? m.notifyName ?? m.sender?.pushName ?? '').slice(0, 200);
+    // they asked to hear from you, so an earlier opt-out no longer applies
+    tx(() => {
+      db.prepare(`INSERT INTO contacts (phone, name, source, consent) VALUES (?, ?, 'join link', 'join link')
+        ON CONFLICT(phone) DO UPDATE SET consent = 'join link', name = CASE WHEN contacts.name = '' THEN excluded.name ELSE contacts.name END,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`).run(phone, name);
+      db.prepare('DELETE FROM optouts WHERE phone = ?').run(phone);
+    });
+    logEvent(null, 'info', `Joined via link: ${phone}${name ? ` (${name})` : ''}`);
+    return;
+  }
   const added = tx(() => addOptout(phone, 'STOP reply'));
   if (added) logEvent(null, 'info', `Opt-out via STOP reply: ${phone}`);
 }
@@ -227,7 +250,7 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/me', (req, res) => res.json({ ok: true, tz: config.tz, defaultCountryCode: config.defaultCountryCode, warnings: configWarnings() }));
+app.get('/api/me', (req, res) => res.json({ ok: true, tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
 
 // ---------- sessions ----------
 
@@ -287,6 +310,7 @@ app.get('/api/campaigns/:id', (req, res) => {
 });
 
 const HM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MAX_VERSIONS = 5; // message versions and attachments, each
 
 app.put('/api/campaigns/:id', (req, res) => {
   const c = req.campaign;
@@ -295,6 +319,10 @@ app.put('/api/campaigns/:id', (req, res) => {
   const v = { ...c };
   if ('name' in b) v.name = str(b.name, 'name', 200).trim() || 'Untitled';
   if ('message' in b) v.message = str(b.message, 'message', 20000);
+  if ('alt_messages' in b) {
+    if (!Array.isArray(b.alt_messages) || b.alt_messages.length > MAX_VERSIONS - 1) throw fail(400, `Up to ${MAX_VERSIONS} versions of the message`);
+    v.alt_messages = JSON.stringify(b.alt_messages.map((m) => str(m, 'message version', 20000)).filter((m) => m.trim()));
+  }
   if ('session_ids' in b) {
     if (!Array.isArray(b.session_ids) || b.session_ids.length > 100) throw fail(400, 'session_ids must be an array');
     v.session_ids = JSON.stringify([...new Set(b.session_ids.map((s) => str(s, 'session id', 200, { required: true })))]);
@@ -322,10 +350,24 @@ app.put('/api/campaigns/:id', (req, res) => {
       v.scheduled_at = d.toISOString();
     }
   }
-  db.prepare(`UPDATE campaigns SET name = ?, message = ?, session_ids = ?, min_delay = ?, max_delay = ?, daily_cap = ?,
+  db.prepare(`UPDATE campaigns SET name = ?, message = ?, alt_messages = ?, session_ids = ?, min_delay = ?, max_delay = ?, daily_cap = ?,
     batch_size = ?, batch_pause = ?, quiet_start = ?, quiet_end = ?, check_numbers = ?, scheduled_at = ? WHERE id = ?`)
-    .run(v.name, v.message, v.session_ids, v.min_delay, v.max_delay, v.daily_cap, v.batch_size, v.batch_pause,
+    .run(v.name, v.message, v.alt_messages, v.session_ids, v.min_delay, v.max_delay, v.daily_cap, v.batch_size, v.batch_pause,
       v.quiet_start, v.quiet_end, v.check_numbers, v.scheduled_at, c.id);
+  res.json({ campaign: fresh(c.id) });
+});
+
+// Check every pending number for WhatsApp before starting; the worker paces it like sending
+app.post('/api/campaigns/:id/check', (req, res) => {
+  const c = req.campaign;
+  const on = req.body?.on !== false;
+  if (on) {
+    if (c.status === 'running') throw fail(409, 'Running campaigns already check each number before sending');
+    if (['completed', 'cancelled'].includes(c.status)) throw fail(409, `Campaign is ${c.status}`);
+    if (!parseJson(c.session_ids, []).length) throw fail(400, 'Pick at least one number to check from on the Sending tab');
+  }
+  db.prepare('UPDATE campaigns SET checking = ? WHERE id = ?').run(on ? 1 : 0, c.id);
+  logEvent(c.id, 'info', on ? 'Checking numbers for WhatsApp' : 'Number check stopped');
   res.json({ campaign: fresh(c.id) });
 });
 
@@ -333,10 +375,12 @@ app.post('/api/campaigns/:id/start', (req, res) => {
   const c = req.campaign;
   if (c.status === 'running') throw fail(409, 'Campaign is already running');
   if (!c.message.trim() && !c.media_path) throw fail(400, 'Add a message or an attachment first');
+  if (!c.media_path && messageList(c).some((m) => !m.trim())) throw fail(400, 'One version of the message is empty');
   if (!parseJson(c.session_ids, []).length) throw fail(400, 'Select at least one session');
   const pending = db.prepare("SELECT COUNT(*) AS n FROM recipients WHERE campaign_id = ? AND status = 'pending'").get(c.id).n;
   if (!pending) throw fail(400, 'No pending recipients');
-  db.prepare("UPDATE campaigns SET status = 'running', started_at = COALESCE(started_at, ?), paused_until = NULL, finished_at = NULL WHERE id = ?")
+  // sending checks each number itself, so a pre-start check still running is no longer needed
+  db.prepare("UPDATE campaigns SET status = 'running', checking = 0, started_at = COALESCE(started_at, ?), paused_until = NULL, finished_at = NULL WHERE id = ?")
     .run(nowIso(), c.id);
   logEvent(c.id, 'info', `Campaign started (${pending} pending)`);
   res.json({ campaign: fresh(c.id) });
@@ -373,17 +417,20 @@ app.post('/api/campaigns/:id/retry-failed', (req, res) => {
 
 app.post('/api/campaigns/:id/duplicate', (req, res) => {
   const c = req.campaign;
-  const src = c.media_path && fs.existsSync(c.media_path) ? c.media_path : null;
+  const media = mediaList(c).filter((m) => fs.existsSync(m.path));
   const id = tx(() => {
-    const newId = Number(db.prepare(`INSERT INTO campaigns (name, message, session_ids, min_delay, max_delay, daily_cap, batch_size,
-      batch_pause, quiet_start, quiet_end, check_numbers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(`${c.name} (copy)`.slice(0, 200), c.message, c.session_ids, c.min_delay, c.max_delay, c.daily_cap, c.batch_size,
+    const newId = Number(db.prepare(`INSERT INTO campaigns (name, message, alt_messages, session_ids, min_delay, max_delay, daily_cap, batch_size,
+      batch_pause, quiet_start, quiet_end, check_numbers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(`${c.name} (copy)`.slice(0, 200), c.message, c.alt_messages, c.session_ids, c.min_delay, c.max_delay, c.daily_cap, c.batch_size,
         c.batch_pause, c.quiet_start, c.quiet_end, c.check_numbers).lastInsertRowid);
-    if (src) {
-      const dest = mediaPath(newId, src);
-      fs.copyFileSync(src, dest);
-      db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ? WHERE id = ?')
-        .run(dest, c.media_mime, c.media_name, c.media_type, newId);
+    const [main, ...alts] = media.map((m) => {
+      const dest = mediaPath(newId, m.path);
+      fs.copyFileSync(m.path, dest);
+      return { ...m, path: dest };
+    });
+    if (main) {
+      db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ?, alt_media = ? WHERE id = ?')
+        .run(main.path, main.mime, main.name, main.type, JSON.stringify(alts), newId);
     }
     return newId;
   });
@@ -398,7 +445,7 @@ app.delete('/api/campaigns/:id', (req, res) => {
     db.prepare('DELETE FROM events WHERE campaign_id = ?').run(c.id);
     db.prepare('DELETE FROM campaigns WHERE id = ?').run(c.id);
   });
-  removeFile(c.media_path);
+  for (const m of mediaList(c)) removeFile(m.path);
   res.json({ ok: true });
 });
 
@@ -406,27 +453,53 @@ app.delete('/api/campaigns/:id', (req, res) => {
 
 app.post('/api/campaigns/:id/recipients', upload.single('file'), h(async (req, res) => {
   const c = req.campaign;
-  const ccRaw = String(req.body?.countryCode ?? '').replace(/\D/g, '');
-  if (ccRaw.length > 4) throw fail(400, 'Invalid country code');
-  const cc = ccRaw || config.defaultCountryCode;
+  // optional override for numbers with no country code; otherwise guessed from the list itself
+  const forced = String(req.body?.country ?? '').trim().toUpperCase();
+  if (forced && !isSupportedCountry(forced)) throw fail(400, 'Unknown country');
   let parsed;
-  if (req.file) parsed = await parseUpload(req.file, cc);
+  if (req.file) parsed = await parseUpload(req.file);
   else if (typeof req.body?.text === 'string' && req.body.text.trim()) parsed = parsePasted(req.body.text);
   else throw fail(400, 'Upload a file or paste numbers');
 
-  const result = { added: 0, duplicates: 0, invalid: 0, optedOut: 0, columns: parsed.columns };
+  const country = forced || likelyCountry(parsed.entries.map((e) => e.raw));
+  const result = { added: 0, duplicates: 0, invalid: 0, optedOut: 0, columns: parsed.columns, countries: [],
+    assumed: { country, callingCode: getCountryCallingCode(country), count: 0 } };
+  const byCountry = new Map();
   const isOptedOut = db.prepare('SELECT 1 FROM optouts WHERE phone = ?');
-  const insert = db.prepare('INSERT OR IGNORE INTO recipients (campaign_id, phone, vars, status) VALUES (?, ?, ?, ?)');
+  const source = String(req.file?.originalname || 'pasted').slice(0, 200);
+  // keep everyone in the contact book; newer columns win, an existing name is only replaced by a non-empty one
+  const saveContact = db.prepare(`INSERT INTO contacts (phone, name, vars, source) VALUES (?, ?, ?, ?)
+    ON CONFLICT(phone) DO UPDATE SET vars = json_patch(contacts.vars, excluded.vars),
+    name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE contacts.name END,
+    source = CASE WHEN contacts.source = '' THEN excluded.source ELSE contacts.source END,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`);
+  const insert = db.prepare('INSERT OR IGNORE INTO recipients (campaign_id, phone, vars, status, error) VALUES (?, ?, ?, ?, ?)');
+  // a recent check already said this number has no WhatsApp: skip it now instead of at send time
+  const knownNo = db.prepare('SELECT 1 FROM contacts WHERE phone = ? AND on_whatsapp = 0 AND checked_at >= ?');
+  const since = freshSince();
   tx(() => {
     for (const e of parsed.entries) {
-      const phone = normalizePhone(e.raw, cc);
-      if (!phone) { result.invalid++; continue; }
+      const p = parsePhone(e.raw, country);
+      if (!p) { result.invalid++; continue; }
+      const { phone } = p;
+      const nameKey = Object.keys(e.vars).find((k) => NAME_KEYS.test(k.trim()));
+      saveContact.run(phone, String(nameKey ? e.vars[nameKey] : '').trim().slice(0, 200), JSON.stringify(e.vars), source);
       const opted = !!isOptedOut.get(phone);
-      if (!insert.run(c.id, phone, JSON.stringify(e.vars), opted ? 'opted_out' : 'pending').changes) result.duplicates++;
+      const noWa = !opted && !!knownNo.get(phone, since);
+      const status = opted ? 'opted_out' : noWa ? 'invalid' : 'pending';
+      if (!insert.run(c.id, phone, JSON.stringify(e.vars), status, noWa ? 'Not on WhatsApp' : null).changes) result.duplicates++;
       else if (opted) result.optedOut++;
-      else result.added++;
+      else if (noWa) result.notOnWhatsapp = (result.notOnWhatsapp || 0) + 1;
+      else {
+        result.added++;
+        if (p.assumed) result.assumed.count++;
+        const c = p.country || '??';
+        byCountry.set(c, (byCountry.get(c) || 0) + 1);
+      }
     }
   });
+  result.countries = [...byCountry].sort((a, b) => b[1] - a[1])
+    .map(([c, count]) => ({ country: c, callingCode: c === '??' ? '' : getCountryCallingCode(c), count }));
   logEvent(c.id, 'info', `Imported ${result.added} recipients (${result.duplicates} duplicates, ${result.invalid} invalid, ${result.optedOut} opted out)`);
   res.json(result);
 }));
@@ -461,40 +534,63 @@ app.post('/api/campaigns/:id/media', upload.single('file'), h(async (req, res) =
   if (!req.file) throw fail(400, 'No file uploaded');
   const mime = req.file.mimetype || 'application/octet-stream';
   const asDocument = req.body?.asDocument === '1' || req.body?.asDocument === 'true';
+  const add = req.body?.add === '1' && !!c.media_path;
+  if (add && mediaList(c).length >= MAX_VERSIONS) throw fail(400, `Up to ${MAX_VERSIONS} attachments`);
   const dest = mediaPath(c.id, req.file.originalname);
   await fs.promises.writeFile(dest, req.file.buffer);
-  db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ? WHERE id = ?')
-    .run(dest, mime, (req.file.originalname || path.basename(dest)).slice(0, 200), asDocument ? 'document' : mediaTypeFromMime(mime), c.id);
-  if (c.media_path && c.media_path !== dest) removeFile(c.media_path);
+  const m = { path: dest, mime, name: (req.file.originalname || path.basename(dest)).slice(0, 200), type: asDocument ? 'document' : mediaTypeFromMime(mime) };
+  if (add) {
+    db.prepare('UPDATE campaigns SET alt_media = ? WHERE id = ?').run(JSON.stringify([...parseJson(c.alt_media, []), m]), c.id);
+  } else {
+    db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ? WHERE id = ?').run(m.path, m.mime, m.name, m.type, c.id);
+    if (c.media_path && c.media_path !== dest) removeFile(c.media_path);
+  }
   res.json({ campaign: fresh(c.id) });
 }));
 
 app.delete('/api/campaigns/:id/media', (req, res) => {
   const c = req.campaign;
   requireEditable(c);
-  db.prepare('UPDATE campaigns SET media_path = NULL, media_mime = NULL, media_name = NULL, media_type = NULL WHERE id = ?').run(c.id);
-  removeFile(c.media_path);
+  const list = mediaList(c);
+  const i = req.query.i ? int(req.query.i, 'i', 0, list.length - 1) : 0;
+  if (!list[i]) throw fail(404, 'No attachment');
+  const rest = list.filter((_, k) => k !== i);
+  // the next attachment moves up when the main one is removed
+  const [main, ...alts] = rest;
+  db.prepare('UPDATE campaigns SET media_path = ?, media_mime = ?, media_name = ?, media_type = ?, alt_media = ? WHERE id = ?')
+    .run(main?.path ?? null, main?.mime ?? null, main?.name ?? null, main?.type ?? null, JSON.stringify(alts), c.id);
+  removeFile(list[i].path);
   res.json({ campaign: fresh(c.id) });
 });
 
 app.get('/api/campaigns/:id/media', (req, res, next) => {
   const c = req.campaign;
-  if (!c.media_path) throw fail(404, 'No attachment');
-  res.type(c.media_mime || 'application/octet-stream');
-  res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(c.media_name || 'file')}`);
-  res.sendFile(path.resolve(c.media_path), (err) => { if (err && !res.headersSent) next(fail(404, 'Attachment file missing')); });
+  const m = mediaList(c)[Number.parseInt(req.query.i, 10) || 0];
+  if (!m) throw fail(404, 'No attachment');
+  res.type(m.mime || 'application/octet-stream');
+  res.set('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(m.name || 'file')}`);
+  res.sendFile(path.resolve(m.path), (err) => { if (err && !res.headersSent) next(fail(404, 'Attachment file missing')); });
 });
 
 // ---------- preview & test ----------
 
 app.post('/api/preview', (req, res) => {
   const message = str(req.body?.message, 'message', 20000);
+  const alts = Array.isArray(req.body?.alts) ? req.body.alts.slice(0, MAX_VERSIONS - 1).map((m) => str(m, 'message version', 20000)).filter((m) => m.trim()) : [];
+  const versions = [message, ...alts];
+  const nMedia = Math.max(0, Math.min(MAX_VERSIONS, Number.parseInt(req.body?.media, 10) || 0));
   let rows = [];
   if (req.body?.campaignId !== undefined && req.body.campaignId !== null && req.body.campaignId !== '') {
     const id = int(req.body.campaignId, 'campaignId', 1, Number.MAX_SAFE_INTEGER);
     rows = db.prepare('SELECT vars FROM recipients WHERE campaign_id = ? ORDER BY RANDOM() LIMIT 3').all(id).map((r) => parseJson(r.vars, {}));
   }
-  res.json({ previews: [0, 1, 2].map((i) => renderMessage(message, rows.length ? rows[i % rows.length] : {})) });
+  // enough samples to show every version and every attachment at least once
+  const n = Math.max(3, versions.length, nMedia);
+  res.json({
+    previews: Array.from({ length: n }, (_, i) => renderMessage(versions[i % versions.length], rows.length ? rows[i % rows.length] : {})),
+    versions: Array.from({ length: n }, (_, i) => i % versions.length),
+    media: Array.from({ length: n }, (_, i) => (nMedia ? i % nMedia : -1)),
+  });
 });
 
 app.post('/api/campaigns/:id/test', h(async (req, res) => {
@@ -511,8 +607,9 @@ app.post('/api/campaigns/:id/test', h(async (req, res) => {
     const r = await openwa.checkNumber(sid, phone);
     if (typeof r?.whatsappId === 'string' && r.whatsappId.endsWith('@c.us')) chatId = r.whatsappId;
   } catch { /* test send goes out anyway */ }
-  const text = renderMessage(c.message, {});
-  const media = await loadMedia(c);
+  const v = pickVariant(c, crypto.randomInt(1e9));
+  const text = renderMessage(v.message, {});
+  const media = await loadMedia(c, v.mediaIndex);
   const r = media
     ? await openwa.sendMedia(sid, media.type, { chatId, base64: media.base64, mimetype: media.mimetype, filename: media.filename, caption: text })
     : await openwa.sendText(sid, chatId, text);
@@ -523,7 +620,36 @@ app.post('/api/campaigns/:id/test', h(async (req, res) => {
 // ---------- opt-outs ----------
 
 app.get('/api/optouts', (req, res) => {
-  res.json({ optouts: db.prepare('SELECT phone, reason, created_at FROM optouts ORDER BY created_at DESC').all() });
+  res.json({ optouts: db.prepare(`SELECT o.phone, o.reason, o.created_at, k.name FROM optouts o
+    LEFT JOIN contacts k ON k.phone = o.phone ORDER BY o.created_at DESC`).all() });
+});
+
+// ---------- contacts ----------
+
+app.get('/api/contacts', (req, res) => {
+  const q = String(req.query.q ?? '').trim().slice(0, 100);
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const where = q ? "WHERE k.phone LIKE ? ESCAPE '\\' OR k.name LIKE ? ESCAPE '\\'" : '';
+  const args = q ? [like, like] : [];
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM contacts k ${where}`).get(...args).n;
+  const contacts = db.prepare(`SELECT k.phone, k.name, k.source, k.consent, k.on_whatsapp, k.checked_at, k.created_at,
+      (SELECT COUNT(*) FROM recipients r WHERE r.phone = k.phone AND r.status = 'sent') AS sent,
+      (SELECT MAX(sent_at) FROM recipients r WHERE r.phone = k.phone) AS last_sent,
+      EXISTS (SELECT 1 FROM optouts o WHERE o.phone = k.phone) AS opted_out
+    FROM contacts k ${where} ORDER BY k.updated_at DESC LIMIT 50 OFFSET ?`).all(...args, (page - 1) * 50);
+  res.json({ contacts, total, page, pages: Math.max(1, Math.ceil(total / 50)) });
+});
+
+/** wa.me link (and QR) customers use to message the shop first with the join word. */
+app.get('/api/join-link', (req, res) => {
+  const phone = normalizePhone(str(req.query.phone, 'phone', 40, { required: true }));
+  if (!phone) throw fail(400, 'Not a valid phone number');
+  const link = `https://wa.me/${phone}?text=${encodeURIComponent(JOIN_WORD)}`;
+  const qr = qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  res.json({ link, word: JOIN_WORD, svg: qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }) });
 });
 
 app.post('/api/optouts', (req, res) => {
