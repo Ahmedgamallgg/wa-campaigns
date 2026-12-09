@@ -15,12 +15,14 @@ const cfg = {
 };
 const replies = new Map(); // Idempotency-Key -> stored response, like OpenWA's replay
 
+// MOCK_SESSION_NAMES=sales,support renames the two numbers, e.g. for screenshots
+const names = (env.MOCK_SESSION_NAMES || '').split(',');
 const sessions = ['s1', 's2'].map((id, i) => ({
   id,
-  name: `Mock ${id}`,
+  name: names[i] || `Mock ${id}`,
   status: env[`MOCK_SESSION_STATUS_${id}`] || 'ready',
   phone: `20100000000${i + 1}`,
-  pushName: `Mock ${i + 1}`,
+  pushName: names[i] || `Mock ${i + 1}`,
   restriction: null,
   lastError: null,
 }));
@@ -88,6 +90,11 @@ async function handle(req, res) {
     ses.status = 'initializing';
     setTimeout(() => { if (ses.status === 'initializing') ses.status = 'qr_ready'; }, 800);
     return send(res, 200, ses);
+  }
+  if (rest === '/webhooks' && req.method === 'POST') {
+    const b = await readJson(req);
+    console.log(`mock: webhook for ${id} -> ${b.url} [${b.events}]`);
+    return send(res, 201, { id: `wh-${id}`, ...b });
   }
   if (rest === '/qr' && req.method === 'GET') {
     if (ses.status !== 'qr_ready') return send(res, 400, { statusCode: 400, message: 'QR code not available' });

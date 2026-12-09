@@ -1,16 +1,88 @@
-# WA Campaigns
+<p align="center">
+  <img src="public/favicon.svg" width="72" height="72" alt="">
+</p>
+<h1 align="center">Sadaa · صدى</h1>
+<p align="center">
+  Self-hosted WhatsApp campaigns from your own numbers, with one inbox for every reply.<br>
+  Built for Arabic and English, sending at a pace that keeps numbers safe.
+</p>
+<p align="center">
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-18181B"></a>
+  <img alt="Node 22.13+" src="https://img.shields.io/badge/node-22.13%2B-18181B">
+  <img alt="SQLite, no other database" src="https://img.shields.io/badge/database-SQLite-18181B">
+  <img alt="AI: Claude, OpenAI, ChatGPT plan or OpenCode" src="https://img.shields.io/badge/AI-Claude%20%7C%20OpenAI%20%7C%20ChatGPT%20%7C%20OpenCode-18181B">
+</p>
 
-A self-hosted web app that sends WhatsApp marketing campaigns through an existing
-[OpenWA](https://github.com/rmyndharis/OpenWA) gateway. It runs on the server, so campaigns keep
-sending while your laptop is off.
+<p align="center">
+  <img src="docs/screenshots/today.png" alt="The Today page: messages sent per hour, replies that need you, and the campaign sending now">
+</p>
 
-- Import numbers from CSV, Excel (.xlsx) or a pasted list. Extra columns become `{{variables}}`.
-- Messages support variables, spintax (`{Hi|Hello}`) and one attachment (image, video, audio, document).
-- Sends rotate across one or more OpenWA sessions, with random delays, daily caps per number,
-  rest breaks, quiet hours, retries and automatic benching of failing sessions.
-- Live progress, per-recipient status, CSV export, and an opt-out list (manual, plus automatic on "STOP" replies).
+Sadaa sends WhatsApp campaigns through an [OpenWA](https://github.com/rmyndharis/OpenWA) gateway that
+you run yourself. It runs on your server, so campaigns keep sending while your laptop is off, and every
+reply lands in one inbox where AI sorts out who wants to order, who has a question and who wants to stop.
 
-One process serves the UI, the API and the background worker. Data lives in SQLite under `DATA_DIR`.
+- **Your own numbers.** Link several WhatsApp numbers by QR code. Campaigns spread messages across them
+  with random delays, daily caps per number, rest breaks and quiet hours.
+- **Personal messages.** `{{name}}` and other columns from your sheet, word choices (`{Hi|Hello}`),
+  several versions per campaign, and one attachment.
+- **One inbox.** Replies from every number and campaign in one place. Answer from the number that sent
+  the campaign.
+- **AI that suggests, never sends.** Sorts replies in Egyptian Arabic, Franco and English, and reads your
+  message before a campaign starts. Use Claude, OpenAI, your ChatGPT plan or OpenCode.
+- **Respectful by default.** STOP replies are honoured right away, numbers not on WhatsApp are skipped,
+  and opt-outs reach every campaign.
+
+> The screenshots use made-up demo data for a bakery in Cairo, with no real people or numbers. The reply labels
+> were made by Claude (`claude-opus-5-5`) through Sadaa itself.
+
+## How it works
+
+### 1. Link your numbers
+
+Add each WhatsApp number by scanning a QR code, the same way you link WhatsApp Web. The Numbers page shows
+what each one sent today and how people answer it.
+
+<img src="docs/screenshots/numbers.png" alt="Numbers page with two linked numbers, their messages today, reply rate and opt-out rate">
+
+### 2. Import your contacts
+
+Drop a CSV or Excel file, or paste numbers. Sadaa finds the country of each number, merges duplicates and
+keeps extra columns, like a branch or a first name, to use in messages.
+
+<img src="docs/screenshots/contacts.png" alt="Contacts page listing imported customers with their source and WhatsApp status">
+
+### 3. Write the message and start
+
+Write one or more versions of the message and see them as your customers will. Before you start, Sadaa
+checks the message and, with AI on, reads it the way a customer would. The campaign page shows progress
+and when it will finish at the pace you chose.
+
+<img src="docs/screenshots/campaign.png" alt="Campaign page: 751 of 1,000 sent, the message editor in Arabic, and a WhatsApp-style preview of two versions">
+
+### 4. Answer replies
+
+Every reply comes to the Inbox, already sorted: Interested, Question, Wants to stop, Wrong number. Reply
+right there, or stop messaging a number with one click.
+
+<img src="docs/screenshots/inbox.png" alt="Inbox: list of replies with labels, a conversation in Arabic, and the customer's details">
+
+### 5. Choose your AI
+
+In Settings → AI, pick a provider, paste its key and choose a model from the list it offers. Or press
+Continue with ChatGPT to use your ChatGPT plan instead of a key.
+Only message text goes to the AI, never phone numbers or names.
+
+<img src="docs/screenshots/ai-settings.png" alt="AI settings: the provider in use, four provider choices, and what the AI can see">
+
+<table>
+  <tr>
+    <td width="62%"><img src="docs/screenshots/today-dark.png" alt="Today page in dark mode"></td>
+    <td><img src="docs/screenshots/mobile-inbox.png" alt="Inbox conversation on a phone"></td>
+  </tr>
+  <tr><td>Dark mode follows your system</td><td>Works on a phone</td></tr>
+</table>
+
+<img src="docs/screenshots/login.png" alt="Login page with a password field and a sample conversation">
 
 ## Quick start (local, with the mock gateway)
 
@@ -23,7 +95,7 @@ npm run mock                  # terminal 1: fake OpenWA on :2785 with sessions s
 npm start                                           # terminal 2 (loads .env)
 ```
 
-Open http://localhost:3000 and log in with `ADMIN_PASSWORD`.
+Open http://localhost:3000 and log in with `ADMIN_PASSWORD`. AI is optional: set it up later in Settings → AI.
 
 The mock accepts `X-API-Key: test-key` and injects faults by default (5% random 500s, 3% 429
 `SEND_PACING_LIMITED`). Tune it with `MOCK_PORT`, `MOCK_API_KEY`, `MOCK_FAIL_RATE`, `MOCK_429_RATE`,
@@ -48,26 +120,33 @@ Numbers ending in `99` are reported as not on WhatsApp.
 
 ## AI provider
 
-AI sorts replies and reviews messages before sending. Pick one with `AI_PROVIDER` and set only its key:
+AI sorts replies and reviews messages before sending. Without it everything else works, and exact STOP
+replies are still honoured.
 
-| `AI_PROVIDER` | Needs | Default model |
-|---|---|---|
-| `claude` (default) | `ANTHROPIC_API_KEY` | `claude-opus-5-5` |
-| `openai` | `OPENAI_API_KEY` | `gpt-6.2-sol` |
-| `opencode` | `OPENCODE_API_KEY` from opencode.ai (paid models only: free ones refuse other apps) | `kimi-k3` |
-| `chatgpt` | Your ChatGPT Plus or Pro plan, no API key (below) | `gpt-6.2-sol` |
+The easy way: open **Settings → AI** in the app, pick a provider, paste its key, then **Test connection**.
+Keys saved there are stored in the app's database on your server and win over environment variables.
+You can also set them in `.env`:
+
+| Provider | `AI_PROVIDER` | Needs | Default model |
+|---|---|---|---|
+| Claude (default) | `claude` | `ANTHROPIC_API_KEY` | `claude-opus-5-5` |
+| OpenAI | `openai` | `OPENAI_API_KEY` | `gpt-6.2-sol` |
+| OpenCode | `opencode` | `OPENCODE_API_KEY` from opencode.ai (paid models only: free ones refuse other apps) | `kimi-k3` |
+| ChatGPT plan | `chatgpt` | Your ChatGPT Plus or Pro plan, no API key (below) | `gpt-6.2-sol` |
 
 `AI_MODEL` picks another model. Only message text is sent, never phone numbers or names.
 
-**ChatGPT plan (Sign in with ChatGPT).** OpenAI's sign-in sends you back to `127.0.0.1`, so it runs
-on your own computer, not the server:
+**ChatGPT plan (Sign in with ChatGPT).** In Settings → AI, pick ChatGPT plan and press **Continue with ChatGPT**.
+Sign in in the new tab, choose your workspace and press Allow.
 
-1. On your computer, in this repository: `npm install`, then `npm run chatgpt-login`. Sign in and allow
-   Sadaa to use your plan. It saves `~/.config/sadaa/chatgpt-auth.json`.
-2. Copy that file to the server and into the app's data volume as `/app/data/chatgpt-auth.json`
-   (for example `scp` it, then `docker cp chatgpt-auth.json <container>:/app/data/`).
-3. Set `AI_PROVIDER=chatgpt` and redeploy. Sadaa renews the sign-in itself; if it is ever disconnected,
-   repeat steps 1–2.
+- **Sadaa on the same computer as your browser:** it connects by itself.
+- **Sadaa on a server:** OpenAI only sends you back to `http://127.0.0.1:1455` on your own computer, so that tab
+  ends on a page that cannot load. Copy its address and paste it into Sadaa. The address works once, only for
+  this sign-in. (This paste step is a standard OAuth fallback; OpenAI's guide for servers describes signing in
+  locally and moving the credentials, which still works: run `npm run chatgpt-login` on your computer and
+  upload `~/.config/sadaa/chatgpt-auth.json` under "Other way".)
+
+Sadaa renews the sign-in by itself. The model list shows the models your plan offers.
 
 Usage counts against your plan (Plus has a five-hour limit shared with your other apps); see
 ChatGPT Settings → Usage, where you can also disconnect Sadaa. OpenAI offers plan use to open-source and
@@ -95,7 +174,7 @@ with event `message.received`:
 https://<host>/webhook/openwa/<WEBHOOK_TOKEN>
 ```
 
-Use the OpenWA dashboard, or the API:
+Set `PUBLIC_URL` too (e.g. `https://sadaa.example.com`, or `http://wa-campaigns:3000` on the Docker network) and Sadaa registers it by itself for every number you add from the Numbers page. For numbers added before that, or in OpenWA directly, use the OpenWA dashboard or the API:
 
 ```sh
 curl -X POST "$OPENWA_URL/api/sessions/<sessionId>/webhooks" \
@@ -134,4 +213,9 @@ The main risk is numbers getting banned. Defaults lean cautious:
 - Run a single replica. Pacing and benching state is in memory, so two instances would double the send rate.
 - The STOP webhook parser is defensive but was written without a captured OpenWA delivery. Confirm
   the `message.received` payload shape against a real delivery before relying on automatic opt-outs.
-- Delivery/read receipts, a reply inbox and multiple admins are not included.
+- Delivery/read receipts and multiple admins are not included.
+
+## License
+
+[AGPL-3.0](LICENSE). You can use, change and self-host Sadaa freely. If you run a changed version for
+other people over a network, share your changes under the same license.

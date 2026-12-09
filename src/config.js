@@ -15,6 +15,8 @@ export const config = {
   // used only for numbers with no country code when the file itself gives no hint
   defaultCountry: isSupportedCountry((env.DEFAULT_COUNTRY || '').trim().toUpperCase()) ? env.DEFAULT_COUNTRY.trim().toUpperCase() : 'EG',
   webhookToken: env.WEBHOOK_TOKEN || '',
+  // where OpenWA can reach this app, e.g. https://sadaa.example.com; lets new numbers get the webhook automatically
+  publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),
   maxAttempts: int(env.MAX_ATTEMPTS, 3),
   // text sends wait this long for OpenWA; media sends wait three times as long
   sendTimeoutMs: int(env.SEND_TIMEOUT_MS, 60000),

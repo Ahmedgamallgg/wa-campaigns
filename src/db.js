@@ -75,6 +75,8 @@ CREATE TABLE IF NOT EXISTS replies (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS replies_status ON replies(status, id);
+-- app settings saved from the UI (Settings → AI); they win over environment variables
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   campaign_id INTEGER, level TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL,

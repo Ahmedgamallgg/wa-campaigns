@@ -46,6 +46,7 @@ export const openwa = {
   // linking a new number: create, start (OpenWA then makes a QR), then scan the QR or enter a pairing code
   createSession: (name) => call('POST', '/sessions', { name }, 15000),
   startSession: (id) => call('POST', `/sessions/${enc(id)}/start`, null, 60000),
+  addWebhook: (id, url) => call('POST', `/sessions/${enc(id)}/webhooks`, { url, events: ['message.received'] }, 15000),
   getQr: (id) => call('GET', `/sessions/${enc(id)}/qr`, null, 15000),
   pairingCode: (id, phoneNumber) => call('POST', `/sessions/${enc(id)}/pairing-code`, { phoneNumber }, 30000),
   // [UNVERIFIED-OPENWA] from the docs: turns a privacy id (…@lid) into the phone number behind it

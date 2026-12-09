@@ -6,35 +6,53 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 
 const env = process.env;
-const PROVIDERS = {
+export const PROVIDERS = {
   claude: { name: 'Claude', key: 'ANTHROPIC_API_KEY', model: 'claude-opus-5-5' },
   openai: { name: 'OpenAI', key: 'OPENAI_API_KEY', model: 'gpt-6.2-sol' },
   chatgpt: { name: 'ChatGPT', key: null, model: 'gpt-6.2-sol' },
   opencode: { name: 'OpenCode', key: 'OPENCODE_API_KEY', model: 'kimi-k3', baseURL: 'https://opencode.ai/inference/openai/v1' },
 };
-export const provider = (env.AI_PROVIDER || 'claude').trim().toLowerCase();
-const P = PROVIDERS[provider];
-const MODEL = env.AI_MODEL || P?.model;
-/** ChatGPT sign-in credentials, written by `npm run chatgpt-login` and refreshed here. */
+/** ChatGPT sign-in credentials, written by `npm run chatgpt-login` (or uploaded in Settings) and refreshed here. */
 export const chatgptFile = path.join(env.DATA_DIR || './data', 'chatgpt-auth.json');
 // override only for tests
 const AUTH = env.CHATGPT_AUTH_URL || 'https://auth.openai.com';
 
+// Settings saved in the app (Settings → AI) win over environment variables; the server plugs them in.
+let saved = () => ({});
+/** @param {() => Record<string, string>} fn returns saved values keyed like the env vars (AI_PROVIDER, OPENAI_API_KEY, …) */
+export const useSettings = (fn) => { saved = fn; };
+const get = (k) => saved()[k] || env[k] || '';
+
+/** The provider, model and key in use right now. */
+export function aiConfig() {
+  const provider = get('AI_PROVIDER').trim().toLowerCase() || 'claude';
+  const P = PROVIDERS[provider];
+  return { provider, P, model: get('AI_MODEL').trim() || P?.model, apiKey: P?.key ? get(P.key) : '' };
+}
+
 /** Why AI is off, or '' when it is on. */
 export function aiProblem() {
-  if (!P) return `AI_PROVIDER "${env.AI_PROVIDER}" is not one of ${Object.keys(PROVIDERS).join(', ')}: AI is off`;
-  if (provider === 'chatgpt') return fs.existsSync(chatgptFile) ? '' : `AI_PROVIDER is chatgpt but ${chatgptFile} is missing: run npm run chatgpt-login and copy the file there`;
-  return env[P.key] ? '' : `${P.key} not set: AI reply sorting and AI message review are off`;
+  const { provider, P, apiKey } = aiConfig();
+  if (!P) return `AI provider "${provider}" is not one of ${Object.keys(PROVIDERS).join(', ')}: AI is off`;
+  if (provider === 'chatgpt') return fs.existsSync(chatgptFile) ? '' : 'ChatGPT is not connected, so AI is off. Connect it in Settings → AI';
+  return apiKey ? '' : `No ${P.name} API key yet, so AI reply sorting and message review are off. Add it in Settings → AI`;
 }
 export const aiEnabled = () => !aiProblem();
-export const aiName = P?.name ?? 'AI';
+export const aiName = () => aiConfig().P?.name ?? 'AI';
 
 /** Thrown when the AI gives no usable answer (refusal, cut off, bad JSON). The caller sends the item to a person. */
 export class AiNeedsHuman extends Error {}
 
-const claude = provider === 'claude' && env.ANTHROPIC_API_KEY ? new Anthropic() : null;
-const openaiLike = ['openai', 'opencode'].includes(provider) && env[P.key]
-  ? new OpenAI({ apiKey: env[P.key], baseURL: env.AI_BASE_URL || P.baseURL }) : null;
+const clients = new Map();
+/** One SDK client per provider and key, so a changed key takes effect on the next call. */
+function client(provider, apiKey, baseURL) {
+  const id = `${provider}:${apiKey}:${baseURL ?? ''}`;
+  if (!clients.has(id)) {
+    if (clients.size > 8) clients.clear();
+    clients.set(id, provider === 'claude' ? new Anthropic({ apiKey }) : new OpenAI({ apiKey, baseURL }));
+  }
+  return clients.get(id);
+}
 
 const parse = (text) => { try { return JSON.parse(text); } catch { throw new AiNeedsHuman('AI answer was not valid JSON'); } };
 
@@ -42,9 +60,11 @@ const parse = (text) => { try { return JSON.parse(text); } catch { throw new AiN
 async function ask({ system, user, schema, effort, maxTokens }) {
   const problem = aiProblem();
   if (problem) throw new AiNeedsHuman(problem);
+  const { provider, P, model: MODEL, apiKey } = aiConfig();
   const format = { type: 'json_schema', name: 'answer', schema, strict: true };
+  const openaiLike = provider === 'openai' || provider === 'opencode' ? client(provider, apiKey, env.AI_BASE_URL || P.baseURL) : null;
   if (provider === 'claude') {
-    const r = await claude.beta.messages.create({
+    const r = await client('claude', apiKey).beta.messages.create({
       model: MODEL,
       max_tokens: maxTokens,
       // a declined request is re-run server-side on Anthropic's recommended fallback model
@@ -78,7 +98,7 @@ async function ask({ system, user, schema, effort, maxTokens }) {
     if (!r.output_text) throw new AiNeedsHuman('AI declined to answer');
     return parse(r.output_text);
   }
-  return parse(await askChatgpt({ system, user, format, effort }));
+  return parse(await askChatgpt({ system, user, format, effort, model: MODEL }));
 }
 
 // ---------- ChatGPT plan via Sign in with ChatGPT ----------
@@ -99,7 +119,7 @@ async function chatgptToken() {
     const t = await r.json().catch(() => ({}));
     if (!r.ok || !t.access_token) {
       if (r.status >= 500) throw new AiNeedsHuman('ChatGPT sign-in could not be renewed right now. Try again later');
-      throw new AiNeedsHuman('ChatGPT sign-in expired or was disconnected. Run npm run chatgpt-login again and copy the new file');
+      throw new AiNeedsHuman('ChatGPT sign-in expired or was disconnected. Sign in again in Settings → AI');
     }
     const next = { ...c, access_token: t.access_token, refresh_token: t.refresh_token ?? c.refresh_token, expires_in: t.expires_in,
       id_token: t.id_token ?? c.id_token, scopes: t.scope ? t.scope.split(' ') : c.scopes, saved_at: new Date().toISOString() };
@@ -111,7 +131,79 @@ async function chatgptToken() {
   return refreshing;
 }
 
-async function askChatgpt({ system, user, format, effort }) {
+/** The signed-in ChatGPT account, or null. Never returns tokens. */
+export function chatgptAccount() {
+  try {
+    const c = JSON.parse(fs.readFileSync(chatgptFile, 'utf8'));
+    return { email: c.email || '', since: c.saved_at, scopes: c.scopes ?? [] };
+  } catch { return null; }
+}
+
+/** Saves credentials made by `npm run chatgpt-login` after checking they are complete. */
+export function saveChatgptCredentials(c) {
+  if (!c || typeof c !== 'object') throw new Error('That is not a chatgpt-auth.json file');
+  for (const k of ['client_id', 'access_token', 'refresh_token']) if (typeof c[k] !== 'string' || !c[k]) throw new Error(`The file has no ${k}: run npm run chatgpt-login again`);
+  if (c.client_id === 'dynamic_agent_client') throw new Error('The file has no registered app: run npm run chatgpt-login again');
+  if (!(c.scopes ?? []).includes('chatgpt.tokens.use.direct')) throw new Error('This sign-in did not allow using your ChatGPT plan: run npm run chatgpt-login again and allow it');
+  const keep = ['email', 'issuer', 'subject', 'client_id', 'ext_agent_host_id', 'id_token', 'access_token', 'refresh_token', 'token_type', 'expires_in', 'scopes', 'saved_at'];
+  const clean = Object.fromEntries(keep.filter((k) => c[k] !== undefined).map((k) => [k, c[k]]));
+  clean.saved_at ??= new Date(0).toISOString(); // unknown age: refresh before first use
+  fs.mkdirSync(path.dirname(chatgptFile), { recursive: true });
+  fs.writeFileSync(`${chatgptFile}.tmp`, JSON.stringify(clean, null, 2), { mode: 0o600 });
+  fs.renameSync(`${chatgptFile}.tmp`, chatgptFile);
+}
+
+/** Signs out: revokes the refresh token at OpenAI (best effort), then deletes the file. Returns whether OpenAI confirmed. */
+export async function disconnectChatgpt() {
+  let confirmed = false;
+  try {
+    const c = JSON.parse(fs.readFileSync(chatgptFile, 'utf8'));
+    const oidc = await (await fetch(`${AUTH}/.well-known/openid-configuration`)).json();
+    const r = await fetch(oidc.revocation_endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: c.refresh_token, token_type_hint: 'refresh_token', client_id: c.client_id }),
+    });
+    confirmed = r.ok;
+  } catch { /* still sign out locally; the owner can disconnect in ChatGPT settings */ }
+  fs.rmSync(chatgptFile, { force: true });
+  return confirmed;
+}
+
+/** The saved ChatGPT credential with tokens, for signing in again to the same registration. Server-side only. */
+export function chatgptSaved() {
+  try { return JSON.parse(fs.readFileSync(chatgptFile, 'utf8')); } catch { return null; }
+}
+
+// API model ids that are not chat models; they cannot sort replies
+const NOT_CHAT = /(audio|realtime|tts|transcribe|image|embedding|search|moderation|whisper|dall-e|davinci|babbage|instruct)/;
+
+/**
+ * Models the provider offers this key or ChatGPT account, newest first where the API says so: [{ id, name }].
+ * `key` is a typed key not saved yet; without it the saved one is used.
+ */
+export async function listModels(provider, key) {
+  const P = PROVIDERS[provider];
+  if (!P) throw new Error('Unknown AI provider');
+  if (provider === 'chatgpt') {
+    if (!fs.existsSync(chatgptFile)) throw new Error('ChatGPT is not connected');
+    // Contract: developers.openai.com/siwc/token-sharing-open-source/models-and-inference (models[], visibility "list", server order)
+    const r = await fetch(`${env.AI_BASE_URL || 'https://api.openai.com/v1'}/models`, { headers: { authorization: `Bearer ${await chatgptToken()}` } });
+    if (!r.ok) throw Object.assign(new Error(`ChatGPT model list failed (${r.status})`), { status: r.status });
+    const { models = [] } = await r.json();
+    return models.filter((m) => m.visibility === 'list').map((m) => ({ id: m.slug, name: m.display_name || m.slug }));
+  }
+  const apiKey = key || get(P.key);
+  if (!apiKey) throw new Error(`No ${P.name} API key yet`);
+  const c = provider === 'claude' ? client('claude', apiKey) : client(provider, apiKey, env.AI_BASE_URL || P.baseURL); // same clients as ask()
+  const list = [];
+  for await (const m of c.models.list(provider === 'claude' ? { limit: 100 } : undefined)) list.push(m);
+  if (provider === 'claude') return list.map((m) => ({ id: m.id, name: m.display_name || m.id }));
+  const chat = provider === 'openai' ? list.filter((m) => /^(gpt-|o\d|chatgpt-)/.test(m.id) && !NOT_CHAT.test(m.id)) : list;
+  return chat.sort((a, b) => (b.created ?? 0) - (a.created ?? 0)).map((m) => ({ id: m.id, name: m.id }));
+}
+
+async function askChatgpt({ system, user, format, effort, model: MODEL }) {
   const client = new OpenAI({ apiKey: await chatgptToken(), baseURL: env.AI_BASE_URL || 'https://api.openai.com/v1', maxRetries: 0 });
   const stream = await client.responses.create({
     model: MODEL, instructions: system, input: [{ role: 'user', content: user }],

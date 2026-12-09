@@ -3,6 +3,7 @@ import cookieParser from 'cookie-parser';
 import multer from 'multer';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseCsv } from 'csv-parse/sync';
@@ -10,7 +11,8 @@ import { readSheet } from 'read-excel-file/node';
 import { config, configWarnings } from './config.js';
 import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
-import { aiEnabled, aiName, aiProblem, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman } from './ai.js';
+import { aiEnabled, aiName, aiProblem, aiConfig, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman, PROVIDERS, useSettings, chatgptAccount, saveChatgptCredentials, disconnectChatgpt, chatgptSaved, listModels } from './ai.js';
+import { PORT as CHATGPT_PORT, startLogin, finishLogin } from './chatgpt-login.js';
 import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
 import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
@@ -287,6 +289,8 @@ const wasMessaged = (phone) => !!db.prepare("SELECT 1 FROM recipients WHERE phon
 function aiFailure(e) {
   if (e instanceof AiNeedsHuman) return e.message;
   console.error('AI call failed:', e.message);
+  if (e.status === 401 || e.status === 403) return `${aiName()} refused the key (error ${e.status}). Check it in Settings → AI`;
+  if (e.status === 404) return `${aiName()} does not know the model "${aiConfig().model}" (error 404). Check it in Settings → AI`;
   return `AI unavailable (${e.status ? `error ${e.status}` : 'no connection'}). Try again later`;
 }
 
@@ -347,7 +351,180 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/me', (req, res) => res.json({ ok: true, ai: aiEnabled(), aiName, tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
+// ---------- Settings → AI ----------
+
+const AI_SETTINGS = ['AI_PROVIDER', 'AI_MODEL', ...Object.values(PROVIDERS).map((p) => p.key).filter(Boolean)];
+let settingsCache = null;
+const savedSettings = () => (settingsCache ??= Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map((r) => [r.key, r.value])));
+useSettings(savedSettings);
+
+function aiState() {
+  const s = savedSettings();
+  const from = (k) => (s[k] ? 'app' : process.env[k] ? 'env' : null);
+  const { provider, model } = aiConfig();
+  return {
+    provider, model, modelFrom: from('AI_MODEL'), problem: aiProblem(),
+    providers: Object.entries(PROVIDERS).map(([id, p]) => {
+      const key = p.key && (s[p.key] || process.env[p.key] || '');
+      return { id, name: p.name, defaultModel: p.model, key: p.key ? { name: p.key, set: !!key, from: from(p.key), last4: key ? key.slice(-4) : '' } : null };
+    }),
+    chatgpt: chatgptAccount(),
+    lastTest: s.AI_LAST_TEST ? JSON.parse(s.AI_LAST_TEST) : null,
+    chatgptLogin: chatgptLogin && { listening: !!chatgptLogin.listener, error: chatgptLogin.error },
+  };
+}
+
+app.get('/api/ai', (req, res) => res.json(aiState()));
+
+app.put('/api/ai', (req, res) => {
+  const b = req.body ?? {};
+  const set = {};
+  if (b.provider !== undefined) {
+    if (!PROVIDERS[b.provider]) throw fail(400, 'Unknown AI provider');
+    set.AI_PROVIDER = b.provider;
+  }
+  if (b.model !== undefined) {
+    const m = String(b.model).trim();
+    if (m.length > 100 || !/^[\w.:/-]*$/.test(m)) throw fail(400, 'A model name has only letters, digits and . - _ : /');
+    set.AI_MODEL = m;
+  }
+  for (const [k, v] of Object.entries(b.keys ?? {})) {
+    if (!AI_SETTINGS.includes(k) || k.startsWith('AI_')) throw fail(400, 'Unknown key');
+    const key = String(v).trim();
+    if (key.length > 500 || /\s/.test(key)) throw fail(400, 'That does not look like an API key');
+    set[k] = key;
+  }
+  tx(() => {
+    for (const [k, v] of Object.entries(set)) {
+      if (v) db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, v);
+      else db.prepare('DELETE FROM settings WHERE key = ?').run(k);
+    }
+    if (Object.keys(set).length) db.prepare("DELETE FROM settings WHERE key = 'AI_LAST_TEST'").run();
+  });
+  settingsCache = null; modelCache.clear();
+  logEvent(null, 'info', `AI settings changed: ${Object.keys(set).map((k) => (k.endsWith('_KEY') ? `${k} ${set[k] ? 'saved' : 'removed'}` : `${k}=${set[k] || 'default'}`)).join(', ')}`);
+  res.json(aiState());
+});
+
+/** Sorts one harmless sample reply, so the owner sees the provider answer end to end. */
+app.post('/api/ai/test', h(async (req, res) => {
+  const t0 = Date.now();
+  const { provider, model } = aiConfig();
+  let result;
+  try {
+    const out = await classifyReply('شكرا، هبقى أعدي عليكم بكرة');
+    result = { ok: true, label: out.label, reason: out.reason };
+  } catch (e) { result = { ok: false, error: aiFailure(e) }; }
+  const test = { ...result, provider, model, ms: Date.now() - t0, at: nowIso() };
+  db.prepare("INSERT INTO settings (key, value) VALUES ('AI_LAST_TEST', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(test));
+  settingsCache = null;
+  res.json(aiState());
+}));
+
+app.post('/api/ai/chatgpt', (req, res) => {
+  try { saveChatgptCredentials(req.body); } catch (e) { throw fail(400, e.message); }
+  db.prepare("DELETE FROM settings WHERE key = 'AI_LAST_TEST'").run();
+  settingsCache = null;
+  logEvent(null, 'info', 'ChatGPT connected');
+  res.json(aiState());
+});
+
+// Sign in with ChatGPT from Settings → AI. OpenAI only returns to http://127.0.0.1:1455 on the computer running the
+// browser. When that is this server, the listener below catches it. Otherwise the owner pastes the address that tab shows.
+let chatgptLogin = null; // { attempt, listener, error, timer }
+
+function endChatgptLogin() {
+  if (!chatgptLogin) return;
+  chatgptLogin.listener?.close();
+  clearTimeout(chatgptLogin.timer);
+  chatgptLogin = null;
+}
+
+async function completeChatgptLogin(params) {
+  if (!chatgptLogin) throw fail(409, 'No sign-in is in progress. Press Continue with ChatGPT again');
+  try {
+    saveChatgptCredentials(await finishLogin(chatgptLogin.attempt, params));
+  } catch (e) {
+    if (chatgptLogin) chatgptLogin.error = e.message;
+    throw fail(400, e.message);
+  }
+  endChatgptLogin();
+  db.prepare("DELETE FROM settings WHERE key = 'AI_LAST_TEST'").run();
+  settingsCache = null; modelCache.clear();
+  logEvent(null, 'info', 'ChatGPT connected with Sign in with ChatGPT');
+}
+
+app.post('/api/ai/chatgpt/login', h(async (req, res) => {
+  endChatgptLogin();
+  let hostId = savedSettings().CHATGPT_HOST_ID;
+  if (!hostId) {
+    hostId = `urn:uuid:${crypto.randomUUID()}`; // this server is one agent host; never reuse another machine's id
+    db.prepare("INSERT INTO settings (key, value) VALUES ('CHATGPT_HOST_ID', ?)").run(hostId);
+    settingsCache = null;
+  }
+  let started;
+  try { started = await startLogin({ saved: chatgptSaved(), hostId }); } catch (e) { throw fail(502, `Could not reach OpenAI sign-in (${e.message})`); }
+  const login = { attempt: started.attempt, listener: null, error: '' };
+  login.timer = setTimeout(() => { if (chatgptLogin === login) endChatgptLogin(); }, 15 * 60_000);
+  chatgptLogin = login;
+  const listener = http.createServer(async (q, r) => {
+    const url = new URL(q.url, `http://127.0.0.1:${CHATGPT_PORT}`);
+    if (url.pathname !== '/auth/callback') return r.writeHead(404).end();
+    let msg = 'ChatGPT is connected. You can close this tab and go back to Sadaa.';
+    try { await completeChatgptLogin(url.searchParams); } catch (e) { msg = `${e.message}. Go back to Sadaa.`; }
+    r.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }).end(msg);
+  });
+  // busy port or no loopback here (e.g. Docker): fine, the owner pastes the address instead
+  login.listener = await new Promise((resolve) => {
+    listener.once('error', () => resolve(null));
+    listener.listen(CHATGPT_PORT, '127.0.0.1', () => resolve(listener));
+  });
+  res.json({ url: started.url, listening: !!login.listener });
+}));
+
+/** The owner pastes the http://127.0.0.1:1455/auth/callback?... address their browser could not open. */
+app.post('/api/ai/chatgpt/login/finish', h(async (req, res) => {
+  const raw = String(req.body?.url ?? '').trim();
+  let params;
+  try { params = new URL(raw).searchParams; } catch { throw fail(400, 'Paste the whole address from that tab, starting with http://127.0.0.1'); }
+  if (!params.get('state')) throw fail(400, 'That address has no sign-in answer. Paste the address from the tab that opened after you pressed Allow');
+  await completeChatgptLogin(params);
+  res.json(aiState());
+}));
+
+app.delete('/api/ai/chatgpt/login', (req, res) => { endChatgptLogin(); res.json(aiState()); });
+
+// model lists change rarely; keep each for 10 minutes so switching providers back and forth is instant
+const modelCache = new Map();
+app.post('/api/ai/models', h(async (req, res) => {
+  const provider = String(req.body?.provider ?? '');
+  const P = PROVIDERS[provider];
+  if (!P) throw fail(400, 'Unknown AI provider');
+  const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+  if (key.length > 500 || /\s/.test(key)) throw fail(400, 'That does not look like an API key');
+  const id = `${provider}:${key ? crypto.createHash('sha256').update(key).digest('hex').slice(0, 16) : 'saved'}`;
+  const hit = modelCache.get(id);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return res.json({ models: hit.models });
+  let models;
+  try { models = await listModels(provider, key); } catch (e) {
+    if (e instanceof AiNeedsHuman) throw fail(409, e.message);
+    if (e.status === 401 || e.status === 403) throw fail(400, `${P.name} refused the key (error ${e.status})`);
+    if (!e.status) throw fail(400, e.message);
+    console.error('Model list failed:', e.message);
+    throw fail(502, `Could not load ${P.name} models (error ${e.status}). Type a model name instead`);
+  }
+  modelCache.set(id, { at: Date.now(), models });
+  res.json({ models });
+}));
+
+app.delete('/api/ai/chatgpt', h(async (req, res) => {
+  const confirmed = await disconnectChatgpt();
+  settingsCache = null; modelCache.clear();
+  logEvent(null, 'info', `ChatGPT disconnected${confirmed ? '' : ' (OpenAI did not confirm; disconnect Sadaa in ChatGPT Settings if needed)'}`);
+  res.json({ ...aiState(), revoked: confirmed });
+}));
+
+app.get('/api/me', (req, res) => res.json({ ok: true, ai: aiEnabled(), aiName: aiName(), tz: config.tz, defaultCountry: config.defaultCountry, warnings: configWarnings() }));
 
 // ---------- today ----------
 
@@ -412,8 +589,13 @@ app.post('/api/sessions', h(async (req, res) => {
   // start right away so OpenWA makes a QR code; if this fails the number shows "Start" on the Numbers page
   let started = true;
   try { await openwa.startSession(s.id); } catch (e) { started = false; console.warn(`Start ${s.id}: ${e.message}`); }
+  // so STOP replies and the inbox work without a manual OpenWA step; failure just means doing it by hand
+  let webhook = false;
+  if (config.webhookToken && config.publicUrl) {
+    try { await openwa.addWebhook(s.id, `${config.publicUrl}/webhook/openwa/${config.webhookToken}`); webhook = true; } catch (e) { console.warn(`Webhook for ${s.id}: ${e.message}`); }
+  }
   await getSessions(true);
-  res.json({ session: { id: s.id, name: s.name ?? name }, started });
+  res.json({ session: { id: s.id, name: s.name ?? name }, started, webhook });
 }));
 
 app.post('/api/sessions/:sid/start', h(async (req, res) => {

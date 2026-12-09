@@ -347,8 +347,66 @@
     .ctx { border-inline-start: 0; border-top: 1px solid var(--line); max-height: 25vh; padding: 16px 24px; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 12px 32px; }
     .ctx dl { flex: 1 1 260px; }
   }
-  .login { max-width: 380px; margin: 14vh auto 0; padding: 0 16px; }
-  .login .card { padding: 28px; gap: 20px; border-radius: 16px; }
+  /* login: the form, and beside it a conversation the way Sadaa shows it */
+  .login { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); }
+  .login-form { display: flex; flex-direction: column; padding: 28px clamp(24px, 6vw, 72px); min-width: 0; }
+  .lockup { display: flex; align-items: center; gap: 10px; font-weight: 500; font-size: 16px; }
+  .lockup .ar { color: var(--muted); font-weight: 400; }
+  .login-form form { margin: auto 0; width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 20px; padding-block: 48px; }
+  .login-form .lead { color: var(--ink2); margin-top: 8px; }
+  .login-form button.primary { min-height: 44px; }
+  .login-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); }
+  .pw { position: relative; display: flex; } .pw input { flex: 1; padding-inline-end: 48px; }
+  .pw button { position: absolute; inset-inline-end: 4px; top: 50%; transform: translateY(-50%); min-height: 36px; width: 40px; padding: 0; border: 0; background: none; color: var(--muted); display: grid; place-items: center; }
+  .pw button:hover:not(:disabled) { color: var(--ink); } .pw button:active:not(:disabled) { transform: translateY(-50%); }
+  .login-art { display: none; }
+  @media (min-width: 960px) {
+    .login { grid-template-columns: minmax(440px, 5fr) 7fr; }
+    .login-art { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 28px; margin: 12px; border-radius: 20px; background: var(--chat); padding: 48px; position: relative; overflow: hidden; }
+  }
+  .demo-chat { width: 100%; max-width: 400px; border-radius: 16px; overflow: hidden; background: var(--chat); box-shadow: var(--float), 0 0 0 1px var(--line); }
+  .demo-chat .head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--chathead); color: #E9EDEF; }
+  .demo-chat .avatar { width: 32px; height: 32px; border-radius: 50%; background: #2A3942; display: grid; place-items: center; font: 500 14px var(--arabic); }
+  .demo-chat .head small { display: block; color: #8696A0; font-size: 12px; }
+  .demo-chat .wall { display: flex; flex-direction: column; gap: 6px; padding: 16px; }
+  .demo-today { display: flex; gap: 20px; align-items: baseline; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; box-shadow: var(--float); font-size: 12px; color: var(--muted); }
+  .demo-today b { display: block; font: 500 20px var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+  .login-art .caption { max-width: 400px; text-align: center; color: var(--bubble-ink); }
+  .login-art .caption p { color: var(--bubble-meta); margin-top: 6px; font-size: 13px; }
+
+  /* Settings → AI */
+  .ai-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+  @media (max-width: 1100px) { .ai-grid { grid-template-columns: 1fr; } }
+  .logo-tile { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--raised); color: var(--ink); flex: none; border: 1px solid var(--line); }
+  .logo-tile svg { width: 22px; height: 22px; display: block; }
+  .ai-status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+  .providers { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .prov { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; min-height: 0; text-align: start; font-weight: 400; color: var(--ink); border: 1px solid var(--line); border-radius: 12px; background: var(--card); white-space: normal; }
+  .prov:hover:not(:disabled) { border-color: var(--muted); }
+  .prov[aria-checked="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .prov .radio { position: absolute; top: 16px; inset-inline-end: 16px; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--field); transition: border-width 150ms var(--ease); }
+  .prov[aria-checked="true"] .radio { border: 5px solid var(--accent); }
+  .prov .name { font-weight: 500; } .prov .blurb { font-size: 13px; color: var(--ink2); }
+  .prov .state { display: flex; align-items: center; gap: 6px; margin-top: auto; font-size: 12px; color: var(--muted); }
+  .keybox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 8px 8px 12px; border-radius: 8px; background: var(--raised); }
+  .keybox .mono { font-size: 13px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; counter-reset: step; }
+  .steps > li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; counter-increment: step; }
+  .steps > li::before { content: counter(step); width: 28px; height: 28px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; font: 500 13px var(--mono); }
+  .steps strong { font-weight: 500; display: block; }
+  .cmd { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 4px 4px 12px; border-radius: 8px; background: var(--est); color: var(--est-ink); font: 13px var(--mono); }
+  .cmd code { flex: 1; overflow-x: auto; white-space: nowrap; background: none; color: inherit; padding: 0; font: inherit; }
+  .cmd button { min-height: 32px; padding: 0 10px; font-size: 12px; background: transparent; color: var(--est-ink); border-color: var(--est-line); }
+  .cmd button:hover:not(:disabled) { color: #fff; border-color: var(--est-muted); }
+  .drop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; padding: 14px 16px; border: 1.5px dashed var(--field); border-radius: 10px; color: var(--ink2); font-size: 13px; }
+  .drop.over { border-color: var(--accent); background: var(--accent-tint); }
+  button.gpt { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; }
+  button.gpt svg { flex: none; }
+  .login-wait { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 10px; background: var(--raised); }
+  details summary { cursor: pointer; color: var(--ink2); }
+  .promise { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+  .promise li { display: flex; gap: 10px; font-size: 13px; color: var(--ink2); }
+  .promise svg { flex: none; margin-top: 2px; color: var(--ok-ink); }
   .center { min-height: 60vh; display: grid; place-items: center; color: var(--muted); }
 
   @media (max-width: 760px) {
@@ -390,6 +448,14 @@ const STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out'
 const STATUS_LABEL = { pending: 'Pending', sending: 'Sending', sent: 'Sent', failed: 'Failed', invalid: 'Not on WhatsApp', opted_out: 'Opted out' };
 const RCHIP = { pending: '', sending: 'c-ok live', sent: 'c-ok', failed: 'c-bad', invalid: 'c-warn', opted_out: '' };
 const REPLY_LABEL = { opt_out: 'Wants to stop', complaint: 'Complaint', wrong_number: 'Wrong number', interested: 'Interested', question: 'Question', neutral: 'Neutral', auto_reply: 'Auto-reply', other: 'Other' };
+// provider marks from svgl.app, drawn in the text colour so they follow the theme
+const LOGOS = {"claude": "<svg viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M13.827 3.52h3.603L24 20h-3.603l-6.57-16.48zm-7.258 0h3.767L16.906 20h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522zm4.132 9.959L8.453 7.687 6.205 13.48H10.7z\"/></svg>", "openai": "<svg viewBox=\"100 100 411 411\" fill=\"currentColor\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z\"/></svg>", "opencode": "<svg viewBox=\"96 64 320 384\" fill=\"currentColor\" aria-hidden=\"true\"><path opacity=\".3\" d=\"M320 224V352H192V224H320Z\"/><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M384 416H128V96H384V416ZM320 160H192V352H320V160Z\"/></svg>", "chatgpt": "<svg viewBox=\"100 100 411 411\" fill=\"currentColor\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" clip-rule=\"evenodd\" d=\"M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z\"/></svg>"};
+const AIP = {
+  claude: { title: 'Claude', by: 'Anthropic', blurb: 'Claude models from Anthropic. Pay per use with an API key.', keyUrl: 'https://console.anthropic.com/settings/keys', keyHint: 'sk-ant-…', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'] },
+  openai: { title: 'OpenAI', by: 'OpenAI API', blurb: 'GPT models from OpenAI. Pay per use with an API key.', keyUrl: 'https://platform.openai.com/api-keys', keyHint: 'sk-…', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-luna'] },
+  chatgpt: { title: 'ChatGPT plan', by: 'Sign in with ChatGPT', blurb: 'Use your ChatGPT Plus or Pro plan instead of an API key. Counts toward its limits.', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-luna'] },
+  opencode: { title: 'OpenCode', by: 'OpenCode Console', blurb: 'Open models like Kimi, GLM and DeepSeek with one key. Paid models only.', keyUrl: 'https://opencode.ai/', keyHint: 'oc_sk_…', models: ['kimi-k3', 'glm-5.3', 'deepseek-v4-pro', 'minimax-m3'] },
+};
 const MEDIA_LABEL = { image: 'Image', video: 'Video', audio: 'Audio', document: 'Document' };
 const FOOTER_EN = 'Reply STOP to unsubscribe';
 const FOOTER_AR = 'أرسل STOP لإلغاء الاشتراك';
@@ -425,7 +491,9 @@ function app() {
   return {
     authed: null, password: '', loginError: '', me: null,
     view: 'today', today: null, id: null, tab: 'message', navOpen: false, menuOpen: false,
-    toasts: [], busy: false, loadError: '',
+    toasts: [], busy: false, loadError: '', showPw: false,
+    ai: null, aiPick: 'claude', aiKey: '', aiModel: '', aiShowKey: false, aiReplacing: false, aiTesting: false, aiSaving: false, aiDrop: false, AIP, LOGOS,
+    aiLogin: false, aiPaste: '', aiModels: null, aiModelsFor: '', aiModelsErr: '', aiModelsLoading: false,
     campaigns: null, sessions: [], sessDay: null, qr: null, add: null, sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
     inboxNeeds: 0, convs: null, inboxFilter: 'needs', inboxQ: '', convPhone: null, conv: null, replyText: '', sending: false,
     contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null,
@@ -481,6 +549,131 @@ function app() {
         await this.loadMe();
       } catch (e) { this.loginError = e.message; }
     },
+    // ----- Settings → AI -----
+    async loadAi() {
+      const dirty = this.ai && this.aiDirty;
+      const was = !!this.ai?.chatgpt;
+      this.ai = await this.api('GET', '/api/ai');
+      if (this.aiLogin && this.ai.chatgpt && !was) return this.chatgptConnected();
+      if (!dirty) this.resetAi();
+      this.loadModels();
+    },
+    resetAi() { Object.assign(this, { aiPick: this.ai.provider, aiKey: '', aiModel: this.ai.modelFrom === 'app' ? this.ai.model : '', aiReplacing: false, aiShowKey: false }); },
+    get aiP() { return this.ai?.providers.find((p) => p.id === this.aiPick) ?? { key: null, defaultModel: '' }; },
+    get aiDirty() {
+      if (!this.ai) return false;
+      const model = this.aiPick === this.ai.provider && this.ai.modelFrom === 'app' ? this.ai.model : '';
+      return this.aiPick !== this.ai.provider || !!this.aiKey || this.aiModel !== model;
+    },
+    pickAi(id) { if (id !== this.aiPick) { Object.assign(this, { aiPick: id, aiKey: '', aiModel: '', aiReplacing: false }); this.loadModels(); } },
+    // ----- model list: what this key or ChatGPT account can use -----
+    async loadModels(force = false) {
+      const p = this.aiP, key = p.key && this.aiKey;
+      const ready = this.aiPick === 'chatgpt' ? !!this.ai.chatgpt : !!(key || p.key?.set);
+      const id = `${this.aiPick}:${key || ''}`;
+      if (!ready) { Object.assign(this, { aiModels: null, aiModelsFor: id, aiModelsErr: '' }); return; }
+      if (!force && id === this.aiModelsFor && (this.aiModels || this.aiModelsErr)) return;
+      Object.assign(this, { aiModelsFor: id, aiModelsLoading: true, aiModelsErr: '' });
+      try {
+        const { models } = await this.api('POST', '/api/ai/models', { provider: this.aiPick, key: key || undefined });
+        if (this.aiModelsFor === id) this.aiModels = models.length ? models : null;
+      } catch (e) { if (this.aiModelsFor === id) Object.assign(this, { aiModels: null, aiModelsErr: e.message }); }
+      finally { if (this.aiModelsFor === id) this.aiModelsLoading = false; }
+    },
+    aiModelOptions() {
+      const list = this.aiModels ?? [];
+      return this.aiModel && !list.some((m) => m.id === this.aiModel) ? [{ id: this.aiModel, name: this.aiModel }, ...list] : list;
+    },
+    aiModelsNote() {
+      if (this.aiModelsLoading) return 'Loading models…';
+      if (this.aiModelsErr) return `${this.aiModelsErr}. Type a model name, or leave it empty for the default.`;
+      if (this.aiModels) return `${this.aiModels.length} models available ${this.aiPick === 'chatgpt' ? 'on your ChatGPT plan' : 'to this key'}.`;
+      return this.aiPick === 'chatgpt' ? 'Connect ChatGPT to see the models on your plan.' : 'Add a key to see the models it can use. Or leave it empty for the default.';
+    },
+    // ----- Sign in with ChatGPT -----
+    async startChatgpt() {
+      const tab = window.open('about:blank', '_blank'); // open now, while the click still counts, or pop-up blockers stop it
+      try {
+        const { url } = await this.api('POST', '/api/ai/chatgpt/login');
+        if (tab) { tab.opener = null; tab.location.href = url; } else window.open(url, '_blank', 'noopener');
+        Object.assign(this, { aiLogin: true, aiPaste: '' });
+        this.ai = await this.api('GET', '/api/ai');
+        clearInterval(this.aiPoll);
+        this.aiPoll = setInterval(() => { if (!this.aiLogin) return clearInterval(this.aiPoll); if (document.visibilityState === 'visible') this.loadAi().catch(() => {}); }, 2000);
+      } catch (e) { tab?.close(); this.toast(e.message, 'error'); }
+    },
+    async finishChatgpt() {
+      if (!this.aiPaste) return;
+      try { this.ai = await this.api('POST', '/api/ai/chatgpt/login/finish', { url: this.aiPaste }); await this.chatgptConnected(); }
+      catch (e) { this.toast(e.message, 'error'); this.ai = await this.api('GET', '/api/ai'); }
+    },
+    async cancelChatgpt() {
+      Object.assign(this, { aiLogin: false, aiPaste: '' });
+      this.ai = await this.api('DELETE', '/api/ai/chatgpt/login');
+    },
+    async chatgptConnected() {
+      Object.assign(this, { aiLogin: false, aiPaste: '' });
+      this.toast(`ChatGPT connected${this.ai.chatgpt?.email ? ` as ${this.ai.chatgpt.email}` : ''}`);
+      this.aiModelsFor = '';
+      if (this.ai.provider !== 'chatgpt') { this.aiPick = 'chatgpt'; await this.saveAi(); } else { this.resetAi(); this.loadModels(); await this.testAi(); }
+    },
+    provReady(p) { return p.id === 'chatgpt' ? !!this.ai.chatgpt : !!p.key?.set; },
+    provState(p) {
+      if (p.id === 'chatgpt') return this.ai.chatgpt ? `Connected${this.ai.chatgpt.email ? ` as ${this.ai.chatgpt.email}` : ''}` : 'Not connected';
+      return !p.key.set ? 'No key yet' : p.key.from === 'env' ? 'Key in server settings' : 'Key saved';
+    },
+    aiChip() {
+      if (this.ai.problem) return ['c-warn', 'Not set up'];
+      if (!this.ai.lastTest) return ['', 'Not tested yet'];
+      return this.ai.lastTest.ok ? ['c-ok', 'Working'] : ['c-bad', 'Last test failed'];
+    },
+    aiTestLine() {
+      const t = this.ai.lastTest;
+      if (!t) return '';
+      return t.ok ? `Tested ${this.when(t.at)}: sorted a sample reply as “${REPLY_LABEL[t.label] ?? t.label}” in ${(t.ms / 1000).toFixed(1)} s`
+        : `Last test (${this.when(t.at)}): ${t.error}`;
+    },
+    async saveAi() {
+      if (!this.aiDirty) return;
+      this.aiSaving = true;
+      try {
+        const body = { provider: this.aiPick, model: this.aiModel };
+        if (this.aiKey && this.aiP.key) body.keys = { [this.aiP.key.name]: this.aiKey };
+        this.ai = await this.api('PUT', '/api/ai', body);
+        this.resetAi();
+        this.me = await this.api('GET', '/api/me');
+        this.toast(`Saved. ${AIP[this.ai.provider].title} is in use`);
+        if (!this.ai.problem) await this.testAi();
+      } catch (e) { this.toast(e.message, 'error'); } finally { this.aiSaving = false; }
+    },
+    async removeKey() {
+      if (!confirm(`Remove the saved ${AIP[this.aiPick].title} key from Sadaa?`)) return;
+      this.ai = await this.act(() => this.api('PUT', '/api/ai', { keys: { [this.aiP.key.name]: '' } }), 'Key removed') ?? this.ai;
+      this.me = await this.api('GET', '/api/me');
+    },
+    async testAi() {
+      this.aiTesting = true;
+      try { this.ai = await this.api('POST', '/api/ai/test'); } catch (e) { this.toast(e.message, 'error'); } finally { this.aiTesting = false; }
+    },
+    async uploadChatgpt(file) {
+      if (!file) return;
+      let json;
+      try { json = JSON.parse(await file.text()); } catch { this.toast('That file is not chatgpt-auth.json', 'error'); return; }
+      const r = await this.act(() => this.api('POST', '/api/ai/chatgpt', json));
+      if (!r) return;
+      this.ai = r;
+      this.aiLogin = true; // so chatgptConnected's wording and flow apply to the file too
+      await this.chatgptConnected();
+    },
+    async disconnectChatgpt() {
+      if (!confirm('Disconnect your ChatGPT account from Sadaa? AI stops until you connect again or pick another provider.')) return;
+      const r = await this.act(() => this.api('DELETE', '/api/ai/chatgpt'));
+      if (!r) return;
+      this.ai = r; this.resetAi();
+      this.toast(r.revoked ? 'Disconnected' : 'Disconnected here. OpenAI did not confirm, so also remove Sadaa in ChatGPT Settings');
+      this.me = await this.api('GET', '/api/me');
+    },
+    async copy(text) { try { await navigator.clipboard.writeText(text); this.toast('Copied'); } catch { this.toast('Copy failed, select it instead', 'error'); } },
     async logout() {
       await this.act(() => this.api('POST', '/api/logout'));
       this.authed = false;
@@ -491,7 +684,7 @@ function app() {
       const m = h.match(/^\/campaign\/(\d+)/);
       const ib = h.match(/^\/inbox(?:\/(\d+))?/);
       if (ib && ib[1] !== this.convPhone) Object.assign(this, { convPhone: ib[1] ?? null, conv: null, replyText: '' });
-      const view = m ? 'campaign' : ib ? 'inbox' : h.startsWith('/campaigns') ? 'campaigns' : (h.startsWith('/numbers') || h.startsWith('/sessions')) ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/contacts') ? 'contacts' : 'today';
+      const view = m ? 'campaign' : ib ? 'inbox' : h.startsWith('/campaigns') ? 'campaigns' : (h.startsWith('/numbers') || h.startsWith('/sessions')) ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/settings') ? 'ai' : h.startsWith('/contacts') ? 'contacts' : 'today';
       Object.assign(this, { view, loadError: '', navOpen: false, menuOpen: false });
       if (view === 'campaign') {
         this.id = +m[1];
@@ -513,6 +706,7 @@ function app() {
         else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; this.unmapped = r.unmapped || []; this.replies = r.replies || []; }));
         else if (this.view === 'contacts') jobs.push(this.loadContacts());
         else if (this.view === 'inbox') jobs.push(this.loadInbox());
+        else if (this.view === 'ai') jobs.push(this.loadAi());
         await Promise.all(jobs);
         this.loadError = '';
       } catch (e) {
@@ -1237,15 +1431,39 @@ function app() {
 <!-- Login -->
 <template x-if="authed === false">
   <main class="login">
-    <form class="card" @submit.prevent="login">
-      <div class="brand" style="padding:0"><span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span><h1 style="font-size:20px">Sadaa <span lang="ar" style="color:var(--accent);font-weight:500">صدى</span></h1></div>
-      <div class="field">
-        <label for="pw">Password</label>
-        <input id="pw" type="password" x-model="password" autocomplete="current-password" required autofocus>
+    <div class="login-form">
+      <div class="lockup"><span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span>Sadaa<span class="ar" lang="ar">صدى</span></div>
+      <form @submit.prevent="login" novalidate>
+        <div>
+          <h1>Log in</h1>
+          <p class="lead">Your campaigns, numbers and replies, on your own server.</p>
+        </div>
+        <div class="field">
+          <label for="pw">Password</label>
+          <div class="pw">
+            <input id="pw" :type="showPw ? 'text' : 'password'" x-model="password" autocomplete="current-password" required autofocus :aria-invalid="!!loginError" aria-describedby="pw-help">
+            <button type="button" @click="showPw = !showPw" :aria-label="showPw ? 'Hide password' : 'Show password'" :aria-pressed="showPw"><span :hidden="showPw"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span :hidden="!showPw"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></span></button>
+          </div>
+          <p class="xs muted" id="pw-help">It's <span class="mono">ADMIN_PASSWORD</span> in your server settings.</p>
+        </div>
+        <p class="alert" role="alert" :hidden="!(loginError)" x-text="loginError"></p>
+        <button class="primary" type="submit" :disabled="!password || busy">Log in</button>
+      </form>
+      <div class="login-foot"><span>Self-hosted</span><span>Open source, AGPL-3.0</span><a href="https://github.com/Ahmedgamallgg/wa-campaigns" target="_blank" rel="noopener">GitHub</a></div>
+    </div>
+    <div class="login-art" aria-hidden="true">
+      <div class="demo-chat">
+        <div class="head"><span class="avatar" lang="ar">م</span><div><span lang="ar">منى السيد</span><small dir="ltr">+20 10 1234 5601</small></div></div>
+        <div class="wall">
+          <div class="bubble"><div class="from">Eid cookies, from Sales line</div><div class="text" dir="rtl" lang="ar">أهلاً منى 👋 كحك العيد رجع في مخبز النيل! احجزي قبل الخميس وخدي خصم ١٠٪. للإلغاء ابعتي STOP</div><div class="time">10:02</div></div>
+          <div class="bubble in"><div class="text" dir="rtl" lang="ar">عايزة ٢ كيلو بالعجوة، أحجز إزاي؟</div><div class="time">10:07</div></div>
+          <div class="sorted"><span class="tag c-ok">Interested</span><span>Sorted by AI: wants to order</span></div>
+          <div class="bubble"><div class="from">You replied from Sales line</div><div class="text" dir="rtl" lang="ar">تمام يا منى، اتسجل الحجز ✅ هيكون جاهز الخميس</div><div class="time">10:09</div></div>
+        </div>
       </div>
-      <p class="alert" role="alert" :hidden="!(loginError)" x-text="loginError"></p>
-      <button class="primary" type="submit">Log in</button>
-    </form>
+      <div class="demo-today"><span><b>412</b>sent today</span><span><b>38</b>replies</span><span><b>3</b>need you</span></div>
+      <div class="caption"><h2>Every reply in one inbox</h2><p>Send from your own WhatsApp numbers, at a safe pace, and let AI sort the answers.</p></div>
+    </div>
   </main>
 </template>
 
@@ -1269,6 +1487,7 @@ function app() {
       <a href="#/numbers" :aria-current="view === 'sessions' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Numbers</a>
       <a href="#/contacts" :aria-current="view === 'contacts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-7 7-7s7 3 7 7M17 4a4 4 0 0 1 0 8M22 21c0-3-1.5-5.5-4-6.5"/></svg>Contacts</a>
       <a href="#/optouts" :aria-current="view === 'optouts' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>Opt-outs</a>
+      <a href="#/settings/ai" :aria-current="view === 'ai' && 'page'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>AI</a>
     </nav>
     <section class="health" aria-label="Number health">
       <span class="eyebrow">Numbers</span>
@@ -1283,7 +1502,7 @@ function app() {
   </aside>
 
   <main :class="view === 'inbox' && 'full'">
-    <template x-for="w in (me?.warnings || [])">
+    <template x-for="w in (me?.warnings || []).filter((w) => !(view === 'ai' && w === ai?.problem))">
       <div class="banner" role="note"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span x-text="w"></span></div>
     </template>
     <p class="alert" aria-live="polite" :hidden="!(loadError)" x-text="'Could not refresh: ' + loadError"></p>
@@ -1635,7 +1854,7 @@ function app() {
               <h2 id="h-review" style="font-size:15px">Check before sending</h2>
               <span class="chip" :class="campaign.reviewed ? 'c-ok' : 'c-warn'" :hidden="!(campaign.review)"><i></i><span x-text="campaign.reviewed ? 'Checked' : 'Changed since check'"></span></span>
             </div>
-            <p class="small muted" style="margin:0" x-text="me?.ai ? 'Rule checks, then ' + me.aiName + ' reads it as a customer would: is it clear, does it say who you are, can people opt out. It suggests, you decide.' : 'Rule checks for placeholders, links and an opt-out line. AI review is off until an AI provider is set up (AI_PROVIDER and its key).'"></p>
+            <p class="small muted" style="margin:0" x-text="me?.ai ? 'Rule checks, then ' + me.aiName + ' reads it as a customer would: is it clear, does it say who you are, can people opt out. It suggests, you decide.' : 'Rule checks for placeholders, links and an opt-out line. AI review is off until you set up AI in Settings → AI.'"></p>
             <div><button type="button" @click="reviewMessage()" :disabled="busy || reviewing || !editable" x-text="reviewing ? 'Checking… up to a minute' : (campaign.review ? 'Check again' : 'Check message')"></button></div>
             <template x-if="campaign.review">
               <div class="stack" style="gap:8px">
@@ -2047,12 +2266,137 @@ function app() {
     </section>
 
     <!-- Opt-outs -->
+    <!-- Settings → AI -->
+    <section class="stack" :hidden="!(view === 'ai')" aria-labelledby="h-ai">
+      <div class="page-head"><div><h1 id="h-ai">AI</h1><p class="muted">AI sorts the replies you get and checks messages before they go out. Choose who does it.</p></div></div>
+      <p class="muted" :hidden="!!ai">Loading…</p>
+      <template x-if="ai">
+        <div class="ai-grid">
+          <div class="stack">
+            <section class="card" aria-labelledby="h-ai-now">
+              <div class="ai-status">
+                <span class="logo-tile" x-html="LOGOS[ai.provider]"></span>
+                <div style="min-width:0"><p class="xs muted">In use</p><h2 id="h-ai-now"><span x-text="AIP[ai.provider].title"></span> <span class="mono small muted" style="font-weight:400" x-text="ai.model"></span></h2></div>
+                <span class="chip lg" :class="aiChip()[0]"><i></i><span x-text="aiChip()[1]"></span></span>
+                <button type="button" class="push" @click="testAi" :disabled="aiTesting || !!ai.problem" x-text="aiTesting ? 'Testing…' : 'Test connection'"></button>
+              </div>
+              <p class="alert warn" :hidden="!ai.problem" x-text="ai.problem"></p>
+              <p aria-live="polite" :class="ai.lastTest?.ok ? 'small muted' : 'alert'" :hidden="!(ai.lastTest && !ai.problem)" x-text="aiTestLine()"></p>
+            </section>
+
+            <section class="card" aria-labelledby="h-ai-prov">
+              <div><h2 id="h-ai-prov">Provider</h2><p class="small muted">Only the one you pick is used.</p></div>
+              <div class="providers" role="radiogroup" aria-labelledby="h-ai-prov">
+                <template x-for="p in ai.providers" :key="p.id">
+                  <button type="button" class="prov" role="radio" :aria-checked="aiPick === p.id" @click="pickAi(p.id)">
+                    <span class="radio" aria-hidden="true"></span>
+                    <span class="logo-tile" x-html="LOGOS[p.id]"></span>
+                    <span><span class="name" x-text="AIP[p.id].title"></span> <span class="xs muted" x-text="'· ' + AIP[p.id].by"></span></span>
+                    <span class="blurb" x-text="AIP[p.id].blurb"></span>
+                    <span class="state"><span class="hdot" :class="provReady(p) && 'ok'"></span><span x-text="provState(p)"></span><span class="chip" style="height:20px" :hidden="ai.provider !== p.id">In use</span></span>
+                  </button>
+                </template>
+              </div>
+            </section>
+
+            <section class="card" aria-labelledby="h-ai-set">
+              <h2 id="h-ai-set" x-text="AIP[aiPick].title"></h2>
+              <template x-if="aiP.key">
+                <div class="field">
+                  <label for="ai-key">API key</label>
+                  <div class="keybox" :hidden="!(aiP.key.set && !aiReplacing)">
+                    <span class="mono" x-text="'•••• ' + aiP.key.last4"></span>
+                    <span class="xs muted" x-text="aiP.key.from === 'env' ? 'from server settings (.env)' : 'saved in Sadaa'"></span>
+                    <span class="row push"><button type="button" class="sm" @click="aiReplacing = true; $nextTick(() => document.getElementById('ai-key')?.focus())">Replace</button><button type="button" class="sm" :hidden="aiP.key.from !== 'app'" @click="removeKey">Remove</button></span>
+                  </div>
+                  <div class="pw" :hidden="aiP.key.set && !aiReplacing">
+                    <input id="ai-key" :type="aiShowKey ? 'text' : 'password'" x-model.trim="aiKey" autocomplete="off" spellcheck="false" :placeholder="AIP[aiPick].keyHint" @keydown.enter="saveAi" @change="loadModels()">
+                    <button type="button" @click="aiShowKey = !aiShowKey" :aria-label="aiShowKey ? 'Hide key' : 'Show key'" :aria-pressed="aiShowKey"><span :hidden="aiShowKey"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span><span :hidden="!aiShowKey"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></span></button>
+                  </div>
+                  <p class="xs muted">Create one at <a :href="AIP[aiPick].keyUrl" target="_blank" rel="noopener" x-text="new URL(AIP[aiPick].keyUrl).host"></a>. It stays on your server and is never shown again.</p>
+                </div>
+              </template>
+              <template x-if="aiPick === 'chatgpt'">
+                <div class="stack" style="gap:16px">
+                  <div class="keybox" :hidden="!ai.chatgpt">
+                    <span class="hdot ok"></span><span x-text="ai.chatgpt?.email ? `Connected as ${ai.chatgpt.email}` : 'Connected'"></span>
+                    <span class="row push"><button type="button" class="sm" @click="disconnectChatgpt">Disconnect</button></span>
+                  </div>
+                  <div class="stack" style="gap:12px" :hidden="!!ai.chatgpt">
+                    <div class="row">
+                      <button type="button" class="primary gpt" @click="startChatgpt" :disabled="aiLogin"><svg width="18" height="18" viewBox="100 100 411 411" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z"/></svg><span x-text="aiLogin ? 'Waiting for ChatGPT…' : 'Continue with ChatGPT'"></span></button>
+                      <button type="button" :hidden="!aiLogin" @click="cancelChatgpt">Cancel</button>
+                    </div>
+                    <p class="small muted" :hidden="aiLogin">Opens OpenAI in a new tab. Sign in, choose your workspace and press Allow. No API key needed.</p>
+                    <div class="login-wait" :hidden="!aiLogin" aria-live="polite">
+                      <p class="small"><strong>Finish in the new tab.</strong> <span class="muted" x-text="ai.chatgptLogin?.listening ? 'This page updates by itself when you press Allow.' : 'When you press Allow, that tab ends on a page that cannot load. That is expected when Sadaa runs on a server.'"></span></p>
+                      <div class="field">
+                        <label for="ai-paste" x-text="ai.chatgptLogin?.listening ? 'Tab showed “can’t be reached”? Paste its address' : 'Paste the address from that tab'"></label>
+                        <div class="row">
+                          <input id="ai-paste" x-model.trim="aiPaste" placeholder="http://127.0.0.1:1455/auth/callback?code=…" spellcheck="false" autocomplete="off" style="flex:1;min-width:200px" @keydown.enter="finishChatgpt">
+                          <button type="button" @click="finishChatgpt" :disabled="!aiPaste">Connect</button>
+                        </div>
+                        <p class="xs muted">It starts with <span class="mono">http://127.0.0.1:1455</span>. It is single-use and only works with this sign-in.</p>
+                      </div>
+                      <p class="alert" role="alert" :hidden="!ai.chatgptLogin?.error" x-text="ai.chatgptLogin?.error"></p>
+                    </div>
+                    <details class="xs muted">
+                      <summary>Other way: sign in from a terminal and upload the file</summary>
+                      <p style="margin-top:8px">In the Sadaa folder on your computer, run <span class="mono">npm run chatgpt-login</span>, then upload <span class="mono">~/.config/sadaa/chatgpt-auth.json</span>.</p>
+                      <label class="drop" :class="aiDrop && 'over'" @dragover.prevent="aiDrop = true" @dragleave="aiDrop = false" @drop.prevent="aiDrop = false; uploadChatgpt($event.dataTransfer.files[0])">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+                        <span>Drop <span class="mono">chatgpt-auth.json</span> here or <u>choose it</u></span>
+                        <input type="file" accept=".json,application/json" class="sr-only" @change="uploadChatgpt($event.target.files[0]); $event.target.value = ''">
+                      </label>
+                    </details>
+                  </div>
+                  <p class="xs muted">Uses your plan's limits (Plus shares a five-hour limit with your other apps). See or stop it in <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">ChatGPT Settings → Usage</a>.</p>
+                </div>
+              </template>
+              <div class="field">
+                <label :for="aiModels ? 'ai-model' : 'ai-model-text'">Model</label>
+                <select id="ai-model" @change="aiModel = $event.target.value" x-effect="aiModelOptions(); const v = aiModel; $nextTick(() => { $el.value = v; })" :hidden="!aiModels" :disabled="aiModelsLoading">
+                  <option value="" x-text="`Default (${aiP.defaultModel})`"></option>
+                  <template x-for="m in aiModelOptions()" :key="m.id"><option :value="m.id" x-text="m.name === m.id ? m.id : `${m.name} · ${m.id}`"></option></template>
+                </select>
+                <input id="ai-model-text" :hidden="!!aiModels" x-model.trim="aiModel" :placeholder="`${aiP.defaultModel} (default)`" spellcheck="false" autocomplete="off" @keydown.enter="saveAi">
+                <p class="xs muted" aria-live="polite" x-text="aiModelsNote()"></p>
+              </div>
+              <div class="row">
+                <button type="button" class="primary" @click="saveAi" :disabled="!aiDirty || aiSaving || (aiPick === 'chatgpt' && !ai.chatgpt)" x-text="aiSaving ? 'Saving…' : aiPick !== ai.provider ? `Use ${AIP[aiPick].title}` : 'Save'"></button>
+                <button type="button" @click="resetAi" :hidden="!aiDirty">Cancel</button>
+                <span class="xs muted" :hidden="!(aiPick === 'chatgpt' && !ai.chatgpt)">Connect ChatGPT first</span>
+              </div>
+            </section>
+          </div>
+
+          <aside class="stack sticky">
+            <section class="card" aria-labelledby="h-ai-sees">
+              <h2 id="h-ai-sees">What the AI sees</h2>
+              <ul class="promise">
+                <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Only message text: the replies people send and your message drafts.</span></li>
+                <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>Never phone numbers, names or your contact list.</span></li>
+                <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>It never sends or edits a message. It suggests, and you decide.</span></li>
+                <li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>The only thing it does by itself: opt out people who clearly ask to stop, and you can undo that.</span></li>
+              </ul>
+            </section>
+            <section class="card" aria-labelledby="h-ai-does">
+              <h2 id="h-ai-does">What it does</h2>
+              <p class="small muted">Sorts replies in Egyptian Arabic, Franco and English into Interested, Question, Wants to stop and more, so the Inbox shows who needs you.</p>
+              <p class="small muted">Reads each message before a campaign starts, the way a customer would, and points out what to fix.</p>
+              <p class="small muted">Without AI, everything else still works. Exact STOP replies are always honoured.</p>
+            </section>
+          </aside>
+        </div>
+      </template>
+    </section>
+
     <section class="stack" :hidden="!(view === 'optouts')" aria-labelledby="h-optouts">
       <div class="page-head"><div><h1 id="h-optouts">Opt-outs</h1><p class="muted">These numbers are never messaged. STOP replies are added automatically when the webhook is set up.</p></div></div>
       <section class="card flush" aria-labelledby="h-replies" :hidden="!(replies.length || me?.ai === false)">
         <div class="card-head"><h2 id="h-replies">Replies sorted by AI</h2><span class="muted push small" x-text="(n => n ? `${num(n)} need you` : '')(replies.filter((r) => r.status === 'review').length)"></span></div>
         <p class="small muted" style="margin:0;padding:0 16px 12px">Replies from people you messaged that aren't an exact STOP word. Clear opt-outs, complaints and wrong numbers are opted out for you and can be undone. Unclear ones wait here for you.</p>
-        <div class="empty" :hidden="!(me?.ai === false)"><strong>AI is off</strong><p class="muted">Set up an AI provider in your server settings (AI_PROVIDER and its key) to sort replies like "مش عايز رسايل" automatically. Exact STOP words still work without it.</p></div>
+        <div class="empty" :hidden="!(me?.ai === false)"><strong>AI is off</strong><p class="muted"><a href="#/settings/ai">Set up AI</a> to sort replies like "مش عايز رسايل" automatically. Exact STOP words still work without it.</p></div>
         <div class="table-wrap" :hidden="!(replies.length)">
           <table>
             <thead><tr><th scope="col">From</th><th scope="col">Message</th><th scope="col">AI says</th><th scope="col">Received</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
