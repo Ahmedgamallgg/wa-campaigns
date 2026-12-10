@@ -1,6 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizePhone, parsePhone, likelyCountry, spin, fillVars, renderMessage, inQuietHours, mediaTypeFromMime, whyInvalid } from '../src/utils.js';
+import { normalizePhone, savedContactPhone, parsePhone, likelyCountry, spin, fillVars, renderMessage, inQuietHours, mediaTypeFromMime, whyInvalid } from '../src/utils.js';
+
+test('savedContactPhone keeps only saved, unblocked contacts with a real number', () => {
+  assert.equal(savedContactPhone({ id: '201011112222@c.us', isMyContact: true, isBlocked: false }), '201011112222');
+  assert.equal(savedContactPhone({ id: '201011112222@c.us', isMyContact: false }), null);
+  assert.equal(savedContactPhone({ id: '201011112222@c.us', isMyContact: true, isBlocked: true }), null);
+  assert.equal(savedContactPhone({ id: '1234567890@lid', isMyContact: true }), null);
+  assert.equal(savedContactPhone({ id: 42, isMyContact: true }), null);
+  assert.equal(savedContactPhone(null), null);
+});
 
 test('normalizePhone', () => {
   assert.equal(normalizePhone('01012345678', 'EG'), '201012345678');

@@ -90,6 +90,19 @@ async function handle(req, res) {
     res.writeHead(204).end();
     return;
   }
+  if (rest.startsWith('/contacts?') || rest === '/contacts') {
+    if (ses.status !== 'ready') return send(res, 400, { statusCode: 400, message: 'Session is not started' });
+    const all = [
+      { id: '201011112222@c.us', number: '201011112222', name: 'Mona (phone)', pushName: 'Mona', isMyContact: true, isBlocked: false },
+      { id: '201033334444@c.us', number: '201033334444', name: 'Karim Supplier', isMyContact: true, isBlocked: false },
+      { id: '201055556666@c.us', number: '201055556666', pushName: 'Not saved', isMyContact: false, isBlocked: false },
+      { id: '201077778888@c.us', number: '201077778888', name: 'Blocked guy', isMyContact: true, isBlocked: true },
+      { id: '1234567890@lid', number: '', name: 'Hidden number', isMyContact: true, isBlocked: false },
+    ];
+    const q = new URL(req.url, 'http://mock').searchParams;
+    const off = Number(q.get('offset') || 0);
+    return send(res, 200, all.slice(off, off + Number(q.get('limit') || 1000)));
+  }
   if (rest === '/logout' && req.method === 'POST') {
     if (ses.status !== 'ready') return send(res, 409, { statusCode: 409, message: 'Session has no linked WhatsApp device' });
     Object.assign(ses, { status: 'disconnected', phone: null });

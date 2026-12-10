@@ -50,6 +50,8 @@ export const openwa = {
   // removing a number: logout unlinks it from the phone (200, or 400/409 when there is nothing linked), then delete (204)
   logoutSession: (id) => call('POST', `/sessions/${enc(id)}/logout`, null, 30000),
   deleteSession: (id) => call('DELETE', `/sessions/${enc(id)}`, null, 30000),
+  // saved contacts on the linked phone, a bare array, up to 1000 per page
+  listContacts: (id, offset = 0) => call('GET', `/sessions/${enc(id)}/contacts?limit=1000&offset=${offset}`, null, 60000),
   getQr: (id) => call('GET', `/sessions/${enc(id)}/qr`, null, 15000),
   pairingCode: (id, phoneNumber) => call('POST', `/sessions/${enc(id)}/pairing-code`, { phoneNumber }, 30000),
   // [UNVERIFIED-OPENWA] from the docs: turns a privacy id (…@lid) into the phone number behind it

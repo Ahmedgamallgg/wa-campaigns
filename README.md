@@ -49,6 +49,17 @@ what each one sent today and how people answer it.
 Drop a CSV or Excel file, or paste numbers. Sadaa finds the country of each number, merges duplicates and
 keeps extra columns, like a branch or a first name, to use in messages.
 
+Two more ways to collect people, both on the Contacts page:
+
+- **Join QR code.** Print it at your counter or post it. A scan opens WhatsApp with اشترك already typed;
+  when the customer sends it, Sadaa saves their number and name as someone who asked to hear from you,
+  and replies right away from that number with a welcome message you can edit or turn off (once a day
+  per person at most). WhatsApp always needs the customer to press send; no QR can send for them.
+  Needs the reply webhook (automatic when `PUBLIC_URL` is set).
+- **Contacts saved on your phones.** Copies the numbers saved in a linked phone's address book. Blocked
+  contacts, unsaved chats and WhatsApp's hidden `@lid` ids are skipped. These people did not sign up, so
+  message only those who know you.
+
 <img src="docs/screenshots/contacts.png" alt="Contacts page listing imported customers with their source and WhatsApp status">
 
 ### 3. Write the message and start
@@ -58,6 +69,11 @@ checks the message and, with AI on, reads it the way a customer would. The campa
 and when it will finish at the pace you chose.
 
 <img src="docs/screenshots/campaign.png" alt="Campaign page: 751 of 1,000 sent, the message editor in Arabic, and a WhatsApp-style preview of two versions">
+
+### Arabic interface
+
+Press **العربية** at the bottom of the menu, or on the login page, to switch the whole app to Arabic,
+right to left. The choice is kept in the browser. English stays the default.
 
 ### 4. Answer replies
 

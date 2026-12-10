@@ -69,6 +69,16 @@ export function parsePhone(raw, country = config.defaultCountry) {
 }
 
 /** International digits without +, or null if the number isn't valid. */
+/**
+ * Phone number of a contact from OpenWA's contact list, or null when it should not be imported:
+ * not saved in the address book, blocked, or a hidden `@lid` id that carries no phone number.
+ * @param {{id?: string, isMyContact?: boolean, isBlocked?: boolean}} c
+ */
+export function savedContactPhone(c) {
+  const id = typeof c?.id === 'string' ? c.id : '';
+  return c?.isMyContact && !c.isBlocked && id.endsWith('@c.us') ? normalizePhone(`+${id.split('@')[0]}`) : null;
+}
+
 export function normalizePhone(raw, country = config.defaultCountry) {
   return parsePhone(raw, country)?.phone ?? null;
 }

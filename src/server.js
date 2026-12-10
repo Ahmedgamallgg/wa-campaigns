@@ -13,7 +13,7 @@ import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
 import { aiEnabled, aiName, aiProblem, aiConfig, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman, PROVIDERS, useSettings, chatgptAccount, saveChatgptCredentials, disconnectChatgpt, chatgptSaved, listModels } from './ai.js';
 import { PORT as CHATGPT_PORT, startLogin, finishLogin } from './chatgpt-login.js';
-import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
+import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, savedContactPhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
 import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
 
@@ -24,6 +24,7 @@ const PAGE_SIZE = 50;
 const RECIPIENT_STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out'];
 const PHONE_ALIASES = ['phone', 'number', 'mobile', 'whatsapp', 'tel', 'رقم', 'الرقم', 'موبايل', 'هاتف'];
 const JOIN_WORD = 'اشترك';
+const JOIN_WELCOME_DEFAULT = 'أهلًا بيك! تم اشتراكك وهتوصلك عروضنا على الرقم ده.\nلو مش عايز رسايل تاني ابعت إلغاء في أي وقت.';
 const NAME_KEYS = /^(name|full ?name|first ?name|customer|client|الاسم|اسم|اسم العميل)$/i;
 
 const app = express();
@@ -273,6 +274,7 @@ async function handleWebhook(body) {
       db.prepare('DELETE FROM optouts WHERE phone = ?').run(phone);
     });
     logEvent(null, 'info', `Joined via link: ${phone}${name ? ` (${name})` : ''}`);
+    sendWelcome(body.sessionId ?? body.session ?? m.sessionId, sender, phone);
     return;
   }
   const added = tx(() => addOptout(phone, 'STOP reply'));
@@ -280,6 +282,31 @@ async function handleWebhook(body) {
   // the inbox shows it in the thread, already dealt with
   if (wasMessaged(phone)) db.prepare("INSERT INTO replies (phone, name, text, label, reason, status, opted_out, handled) VALUES (?, ?, ?, 'opt_out', 'STOP word', 'none', ?, 1)")
     .run(phone, name, text.slice(0, 2000), added ? 1 : 0);
+}
+
+/** The automatic reply to someone who joined by QR: on unless the owner turned it off. */
+function joinWelcome() {
+  const s = savedSettings();
+  return { on: s.JOIN_WELCOME_ON !== '0', text: s.JOIN_WELCOME ?? JOIN_WELCOME_DEFAULT };
+}
+
+// shortcut: kept in memory, so a restart allows one extra welcome; move to the db if that ever matters
+const welcomed = new Map();
+/** Replies from the number they messaged, at most once a day per person, so repeated joins don't spam them. */
+async function sendWelcome(sessionId, chatId, phone) {
+  const w = joinWelcome();
+  if (!w.on || !w.text.trim()) return;
+  if (!sessionId) return logEvent(null, 'warn', `Welcome reply to ${phone} not sent: OpenWA did not say which number got the message`);
+  const now = Date.now();
+  if (now - (welcomed.get(phone) ?? 0) < 86_400_000) return;
+  welcomed.set(phone, now);
+  try {
+    await openwa.sendText(String(sessionId), chatId, w.text, `welcome-${phone}-${new Date().toISOString().slice(0, 10)}`);
+    logEvent(null, 'info', `Welcome reply sent to ${phone}`);
+  } catch (e) {
+    welcomed.delete(phone);
+    logEvent(null, 'warn', `Welcome reply to ${phone} failed: ${e.message}`);
+  }
 }
 
 /** True if a campaign message reached this phone. Private chats on the same number stay out of Sadaa. */
@@ -677,6 +704,45 @@ app.delete('/api/sessions/:sid', h(async (req, res) => {
   logEvent(null, 'info', `Number ${sid} removed${unlinked ? '' : ' (OpenWA could not confirm it was unlinked from the phone)'}`);
   await getSessions(true);
   res.json({ ok: true, unlinked, paused });
+}));
+
+/**
+ * Copies the contacts saved on a linked phone into Sadaa's contact book. Only real phone numbers
+ * (`@c.us`) the owner saved and has not blocked; WhatsApp's hidden `@lid` ids carry no number.
+ * They did not ask for campaigns, so consent stays empty.
+ */
+app.post('/api/sessions/:sid/import-contacts', h(async (req, res) => {
+  const sid = str(req.params.sid, 'session id', 200);
+  const s = (await getSessions(true)).find((x) => x.id === sid);
+  if (!s) throw fail(404, 'That number is not in OpenWA any more');
+  if (s.status !== 'ready') throw fail(409, 'Link this number first, then import its contacts');
+  const found = [];
+  for (let offset = 0; offset < 50_000; offset += 1000) {
+    let page;
+    try { page = await openwa.listContacts(sid, offset); } catch (e) { throw fail(502, `OpenWA could not read the phone's contacts (${e.message}). Try again`); }
+    if (!Array.isArray(page)) throw fail(502, 'OpenWA sent contacts in a shape Sadaa does not know');
+    found.push(...page);
+    if (page.length < 1000) break;
+  }
+  const source = `Phone: ${s.name || sid}`.slice(0, 200);
+  const save = db.prepare(`INSERT INTO contacts (phone, name, source) VALUES (?, ?, ?)
+    ON CONFLICT(phone) DO UPDATE SET name = CASE WHEN contacts.name = '' THEN excluded.name ELSE contacts.name END,
+    source = CASE WHEN contacts.source = '' THEN excluded.source ELSE contacts.source END,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`);
+  const had = db.prepare('SELECT 1 FROM contacts WHERE phone = ?');
+  const r = { found: found.length, added: 0, already: 0, skipped: 0 };
+  const seen = new Set();
+  tx(() => {
+    for (const c of found) {
+      const phone = savedContactPhone(c);
+      if (!phone || seen.has(phone)) { r.skipped++; continue; }
+      seen.add(phone);
+      if (had.get(phone)) r.already++; else r.added++;
+      save.run(phone, String(c.name || c.pushName || '').trim().slice(0, 200), source);
+    }
+  });
+  logEvent(null, 'info', `Imported ${r.added} contacts from ${s.name || sid} (${r.already} already in Sadaa, ${r.skipped} skipped)`);
+  res.json(r);
 }));
 
 app.post('/api/sessions/:sid/reset', (req, res) => {
@@ -1232,6 +1298,22 @@ app.get('/api/contacts', (req, res) => {
 });
 
 /** wa.me link (and QR) customers use to message the shop first with the join word. */
+app.get('/api/join-welcome', (req, res) => res.json(joinWelcome()));
+
+app.put('/api/join-welcome', (req, res) => {
+  const text = str(req.body?.text, 'text', 1000).trim();
+  const on = req.body?.on !== false;
+  if (on && !text) throw fail(400, 'Write the reply, or turn it off');
+  tx(() => {
+    const put = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    put.run('JOIN_WELCOME', text || JOIN_WELCOME_DEFAULT);
+    put.run('JOIN_WELCOME_ON', on ? '1' : '0');
+  });
+  settingsCache = null;
+  logEvent(null, 'info', `Join welcome reply ${on ? 'on' : 'off'}`);
+  res.json(joinWelcome());
+});
+
 app.get('/api/join-link', (req, res) => {
   const phone = normalizePhone(str(req.query.phone, 'phone', 40, { required: true }));
   if (!phone) throw fail(400, 'Not a valid phone number');

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Sadaa · صدى</title>
+<script src="/i18n.js"></script>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
@@ -350,6 +351,9 @@
   }
   /* login: the form, and beside it a conversation the way Sadaa shows it */
   .login { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); }
+  .i18n-wait body { visibility: hidden; }
+  [dir="rtl"] .back, [dir="rtl"] .flip-rtl { transform: scaleX(-1); }
+  .lang-btn { min-height: 32px; padding: 0 10px; font-size: 13px; }
   .login-form { display: flex; flex-direction: column; padding: 28px clamp(24px, 6vw, 72px); min-width: 0; }
   .lockup { display: flex; align-items: center; gap: 10px; font-weight: 500; font-size: 16px; }
   .lockup .ar { color: var(--muted); font-weight: 400; }
@@ -464,12 +468,14 @@ const FOOTER_AR = 'أرسل STOP لإلغاء الاشتراك';
 const HAS_ARABIC = /[؀-ۿ]/;
 const TABS = ['message', 'recipients', 'sending', 'activity'];
 const enc = encodeURIComponent;
+// dates follow the interface language; Arabic keeps Western digits like the rest of the app
+const LOC = window.LANG === 'ar' ? 'ar-EG-u-nu-latn' : [];
 const num = (n) => (Number(n) || 0).toLocaleString();
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
 const countryLabel = (c, code) => (c === '??' ? 'Unknown country' : `${regionNames.of(c)} +${code}`);
 // choices for numbers written without a country code; anything else is detected from the number itself
 const IMPORT_COUNTRIES = ['EG', 'SA', 'AE', 'KW', 'QA', 'BH', 'OM', 'JO', 'LB', 'IQ', 'LY', 'SD', 'MA'];
-const hm = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+const hm = (t) => (t ? new Date(t).toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' }) : '');
 
 function toLocalInput(iso) {
   if (!iso) return '';
@@ -498,7 +504,7 @@ function app() {
     aiLogin: false, aiPaste: '', aiModels: null, aiModelsFor: '', aiModelsErr: '', aiModelsLoading: false,
     campaigns: null, sessions: [], sessDay: null, qr: null, add: null, sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
     inboxNeeds: 0, convs: null, inboxFilter: 'needs', inboxQ: '', convPhone: null, conv: null, replyText: '', sending: false,
-    contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null,
+    contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null, welcome: null, welcomeSaved: '', phoneSid: '', phoneImport: null,
     refreshing: false, previewFor: '', reviewing: false,
     campaign: null, recipients: [], page: 1, pages: 1, filteredTotal: 0, events: [], columns: [],
     statusFilter: '', form: null, dirty: false, previews: [], previewTimer: null,
@@ -706,7 +712,7 @@ function app() {
         else if (this.view === 'campaigns') jobs.push(this.api('GET', '/api/campaigns').then((r) => { this.campaigns = r.campaigns; }));
         else if (this.view === 'campaign') jobs.push(this.loadCampaign());
         else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; this.unmapped = r.unmapped || []; this.replies = r.replies || []; }));
-        else if (this.view === 'contacts') jobs.push(this.loadContacts());
+        else if (this.view === 'contacts') jobs.push(this.loadContacts(), this.loadWelcome());
         else if (this.view === 'inbox') jobs.push(this.loadInbox());
         else if (this.view === 'ai') jobs.push(this.loadAi());
         await Promise.all(jobs);
@@ -720,8 +726,8 @@ function app() {
 
     // ---------- shared helpers ----------
     future(iso) { return !!iso && new Date(iso) > Date.now(); },
-    fmt(iso) { return iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : ''; },
-    fmtDay(iso) { return iso ? new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' }) : ''; },
+    fmt(iso) { return iso ? new Date(iso).toLocaleString(LOC, { dateStyle: 'medium', timeStyle: 'short' }) : ''; },
+    fmtDay(iso) { return iso ? new Date(iso).toLocaleDateString(LOC, { day: 'numeric', month: 'short' }) : ''; },
     phone(p) { return p ? `+${p}` : ''; },
     chipOf(c) {
       if (c.status === 'running') {
@@ -945,6 +951,28 @@ function app() {
       this.importSrc = { file };
       await this.previewImport();
     },
+    async loadWelcome() {
+      this.welcome = await this.api('GET', '/api/join-welcome');
+      this.welcomeSaved = JSON.stringify(this.welcome);
+    },
+    async saveWelcome() {
+      const r = await this.act(() => this.api('PUT', '/api/join-welcome', this.welcome), 'Reply saved');
+      if (r) { this.welcome = r; this.welcomeSaved = JSON.stringify(r); }
+    },
+    async importPhone() {
+      const r = await this.act(() => this.api('POST', `/api/sessions/${enc(this.phoneSid)}/import-contacts`));
+      if (!r) return;
+      this.phoneImport = r;
+      this.toast(r.added ? `${num(r.added)} new contacts saved` : 'No new contacts on that phone');
+      this.act(() => this.loadContacts());
+    },
+    downloadQr() {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([this.join.svg], { type: 'image/svg+xml' }));
+      a.download = 'sadaa-join-qr.svg';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    },
     async importPaste() {
       if (!this.pasteText.trim()) return;
       this.importSrc = { text: this.pasteText };
@@ -1088,7 +1116,7 @@ function app() {
       return (t.last.k === 0 && t.isToday ? 'today' : this.dayLabel(t.last.date, { weekday: 'long' })) + ' ' + this.hhmm(t.last.to);
     },
     hhmm(m) { if (m === null) return ''; const r = Math.round(m); return `${String(Math.floor(r / 60) % 24).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`; },
-    dayLabel(d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) { return d.toLocaleDateString('en-GB', { ...opts, timeZone: 'UTC' }); },
+    dayLabel(d, opts = { weekday: 'short', day: 'numeric', month: 'short' }) { return d.toLocaleDateString(window.LANG === 'ar' ? LOC : 'en-GB', { ...opts, timeZone: 'UTC' }); },
     dayNote(d, t) {
       if (d.k === 0 && t.isToday && d.why !== 'done') return d.dayCap ? `limit left today: ${num(d.dayCap)}` : 'today\'s limit is used up';
       if (d.why === 'done') return d.k ? `the last ${num(d.n)}` : 'all of them';
@@ -1188,7 +1216,7 @@ function app() {
 
     // ---------- today ----------
     nowHour() { return +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: this.me?.tz }).format(new Date()); },
-    get todayLine() { return new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', timeZone: this.me?.tz }); },
+    get todayLine() { return new Date().toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long', timeZone: this.me?.tz }); },
     get vsYesterday() {
       const d = this.today.sent - this.today.sentYesterday;
       return d ? `${d > 0 ? '+' : '−'}${num(Math.abs(d))} vs this time yesterday` : 'Same as this time yesterday';
@@ -1225,7 +1253,7 @@ function app() {
     when(iso) {
       if (!iso) return '';
       const d = new Date(iso), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5);
-      return days === 0 ? hm(iso) : days === 1 ? 'Yesterday' : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+      return days === 0 ? hm(iso) : days === 1 ? 'Yesterday' : d.toLocaleDateString(LOC, { day: 'numeric', month: 'short' });
     },
     sortedNote(m) {
       if (m.reason === 'STOP word') return 'Opted out automatically';
@@ -1449,6 +1477,7 @@ function app() {
   <main class="login">
     <div class="login-form">
       <div class="lockup"><span class="mark"><svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10H35C48 10 58 18.5 58 31S48 51 36 51L28 57V51H13"/><path d="M10 23H35C41 23 45 26 45 30.5S41 38 35 38H19"/></svg></span>Sadaa<span class="ar" lang="ar">صدى</span></div>
+      <button type="button" class="ghost lang-btn" style="align-self:flex-end" translate="no" :lang="LANG === 'ar' ? 'en' : 'ar'" @click="setLang(LANG === 'ar' ? 'en' : 'ar')" x-text="LANG === 'ar' ? 'English' : 'العربية'"></button>
       <form @submit.prevent="login" novalidate>
         <div>
           <h1>Log in</h1>
@@ -1511,9 +1540,10 @@ function app() {
       <span class="muted" :hidden="!(sessionsLoaded && sessionsError)">Unavailable</span>
       <span class="muted" :hidden="!(sessionsLoaded && !sessionsError && !sessions.length)">None connected</span>
       <template x-for="s in sessions" :key="s.id">
-        <a href="#/numbers"><span class="hdot" :class="health(s)"></span><span dir="auto" x-text="`${s.name || s.id} · ${num(s.sentToday)} today`"></span><span class="sr-only" x-text="sessChip(s)[1]"></span></a>
+        <a href="#/numbers"><span class="hdot" :class="health(s)"></span><span><span dir="auto" x-text="s.name || s.id"></span> · <span x-text="`${num(s.sentToday)} today`"></span></span><span class="sr-only" x-text="sessChip(s)[1]"></span></a>
       </template>
     </section>
+    <button type="button" class="logout" translate="no" :lang="LANG === 'ar' ? 'en' : 'ar'" @click="setLang(LANG === 'ar' ? 'en' : 'ar')" x-text="LANG === 'ar' ? 'English' : 'العربية'"></button>
     <button type="button" class="logout" @click="logout">Log out</button>
   </aside>
 
@@ -1544,7 +1574,7 @@ function app() {
           <template x-for="c in convsShown" :key="c.phone">
             <li><a :href="'#/inbox/' + c.phone" :class="c.needs && 'needs'" :aria-current="convPhone === c.phone && 'page'">
               <span class="row" style="flex-wrap:nowrap"><span class="who" dir="auto" x-text="convName(c)"></span><span class="mono muted push xs" x-text="when(c.created_at)"></span></span>
-              <span class="snip" dir="auto" x-text="(c.direction === 'out' ? 'You: ' : '') + c.text"></span>
+              <span class="snip"><span :hidden="c.direction !== 'out'">You: </span><span dir="auto" x-text="c.text"></span></span>
               <span class="row xs" style="gap:8px"><span class="tag" :class="c.opted_out ? 'c-bad' : labelTag(c.label)" :hidden="!(c.label || c.opted_out)" x-text="c.opted_out ? 'Opted out' : REPLY_LABEL[c.label]"></span><span class="muted" dir="auto" x-text="c.campaign || ''"></span></span>
             </a></li>
           </template>
@@ -1615,7 +1645,7 @@ function app() {
     <!-- Today -->
     <section class="stack" :hidden="!(view === 'today')" aria-labelledby="h-today">
       <div class="page-head">
-        <div><h1 id="h-today">Today</h1><p class="muted" x-text="todayLine + (me?.tz ? `, ${me.tz} time` : '')"></p></div>
+        <div><h1 id="h-today">Today</h1><p class="muted"><span x-text="todayLine"></span><span x-text="me?.tz ? `, ${me.tz} time` : ''"></span></p></div>
         <a class="btn push" href="#/contacts">Import contacts</a>
         <button class="primary" type="button" @click="newCampaign" :disabled="busy">New campaign</button>
       </div>
@@ -2078,7 +2108,7 @@ function app() {
                 <div class="xs muted" x-text="timeline.days.length === 1 ? 'All in one day' : timeline.capBound ? 'Slowed by the daily limit, not the wait time' : timeline.quiet ? 'Slowed by quiet hours and the wait time' : 'The wait between messages sets the pace'"></div>
               </div>
             </div>
-            <div class="tl-days">
+            <div class="tl-days" dir="ltr">
               <template x-for="d in timeline.days.slice(0, 7)" :key="d.k">
                 <div class="tl-day">
                   <div class="row" style="align-items:baseline;flex-wrap:nowrap"><span class="small" x-text="dayLabel(d.date) + (d.k === 0 && timeline.isToday ? ', today' : '')"></span><b class="push" style="font:500 20px var(--mono)" x-text="num(d.n)"></b></div>
@@ -2238,16 +2268,33 @@ function app() {
           <h2 id="h-join">Join link</h2>
           <p class="small muted" style="margin:0">Put this QR code at your counter or on your page. Customers scan it and send you <span dir="rtl">اشترك</span>, which adds them here as having asked to hear from you. The webhook must be set up for this to work.</p>
           <div class="field"><label for="j-phone">Your WhatsApp number</label>
-            <select id="j-phone" x-model="joinPhone" @change="join = null">
+            <select id="j-phone" x-model="joinPhone" @change="join = null" x-effect="const l = sessions.filter((x) => x.phone); if (!joinPhone && l.length === 1) joinPhone = l[0].phone">
               <option value="">Pick a number</option>
               <template x-for="s in sessions.filter((x) => x.phone)" :key="s.id"><option :value="s.phone" x-text="`${s.name || s.id} · ${phone(s.phone)}`"></option></template>
             </select></div>
           <div><button type="button" class="primary" @click="makeJoinLink()" :disabled="busy || !joinPhone">Make link</button></div>
+          <p class="xs muted" style="margin:0">Each scan opens WhatsApp with the message ready. When they press send, Sadaa saves their number and name here.</p>
+          <div class="field" :hidden="!welcome">
+            <label class="check"><input type="checkbox" :checked="welcome?.on" @change="welcome.on = $event.target.checked"> Reply automatically when someone joins</label>
+            <textarea id="j-welcome" dir="auto" aria-label="Automatic reply" style="min-height:80px" :disabled="!welcome?.on" :value="welcome?.text ?? ''" @input="welcome.text = $event.target.value"></textarea>
+            <p class="xs muted" style="margin:0">Sent right away from the number they messaged, at most once a day per person. Keep the line on how to stop.</p>
+            <div><button type="button" class="sm" @click="saveWelcome()" :disabled="busy || JSON.stringify(welcome) === welcomeSaved">Save reply</button></div>
+          </div>
           <div class="stack" style="gap:8px" :hidden="!(join)">
             <div style="width:200px;height:200px;background:#fff" x-html="join?.svg || ''" role="img" aria-label="QR code for the join link"></div>
             <input readonly dir="ltr" :value="join?.link || ''" @focus="$event.target.select()" aria-label="Join link">
-            <div class="row"><button type="button" class="sm" @click="navigator.clipboard.writeText(join.link).then(() => toast('Link copied'))">Copy link</button></div>
+            <div class="row"><button type="button" class="sm" @click="navigator.clipboard.writeText(join.link).then(() => toast('Link copied'))">Copy link</button><button type="button" class="sm" @click="downloadQr()">Download QR to print</button></div>
           </div>
+          <hr style="border:0;border-top:1px solid var(--line);margin:8px 0">
+          <h2 id="h-phone">Contacts saved on your phones</h2>
+          <p class="small muted" style="margin:0">Copies the numbers saved in a linked phone's address book into Sadaa. They did not sign up for campaigns, so message only people who know you.</p>
+          <div class="field"><label for="p-sid">From</label>
+            <select id="p-sid" x-model="phoneSid" @change="phoneImport = null" x-effect="const l = sessions.filter((x) => x.status === 'ready'); if (!phoneSid && l.length === 1) phoneSid = l[0].id">
+              <option value="">Pick a linked number</option>
+              <template x-for="s in sessions.filter((x) => x.status === 'ready')" :key="s.id"><option :value="s.id" x-text="`${s.name || s.id} · ${phone(s.phone)}`"></option></template>
+            </select></div>
+          <div><button type="button" @click="importPhone()" :disabled="busy || !phoneSid">Import saved contacts</button></div>
+          <p class="small" aria-live="polite" :hidden="!phoneImport" x-text="phoneImport && `Found ${num(phoneImport.found)}: ${num(phoneImport.added)} new, ${num(phoneImport.already)} already here, ${num(phoneImport.skipped)} skipped (not saved, blocked or hidden number)`"></p>
         </section>
         <section class="card flush main-col" style="flex:2 1 460px" aria-labelledby="h-clist">
           <div class="card-head">
@@ -2265,7 +2312,7 @@ function app() {
                     <td><span dir="auto" x-text="k.name || '·'"></span> <span class="chip xs" :hidden="!(k.opted_out)">Opted out</span></td>
                     <td class="num" dir="ltr" style="white-space:nowrap" x-text="phone(k.phone)"></td>
                     <td class="small" x-text="k.on_whatsapp === 1 ? 'Yes' : k.on_whatsapp === 0 ? 'No' : 'Not checked'"></td>
-                    <td class="small muted"><span dir="auto" x-text="k.consent === 'join link' ? 'Joined by link' : k.source"></span></td>
+                    <td class="small muted"><span dir="auto" x-text="k.consent === 'join link' ? 'Joined by link' : tr(k.source)"></span></td>
                     <td class="num t-end" x-text="num(k.sent)"></td>
                     <td class="muted small" style="white-space:nowrap" x-text="k.last_sent ? fmt(k.last_sent) : 'Never'"></td>
                   </tr>
