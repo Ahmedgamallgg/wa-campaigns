@@ -11,7 +11,7 @@ import { readSheet } from 'read-excel-file/node';
 import { config, configWarnings } from './config.js';
 import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
-import { aiEnabled, aiName, aiProblem, aiConfig, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman, PROVIDERS, useSettings, chatgptAccount, saveChatgptCredentials, disconnectChatgpt, chatgptSaved, listModels } from './ai.js';
+import { aiEnabled, aiName, aiProblem, aiConfig, classifyReply, reviewMessage, draftReply, rephrase, TONES, STOP_LABELS, AiNeedsHuman, PROVIDERS, useSettings, chatgptAccount, saveChatgptCredentials, disconnectChatgpt, chatgptSaved, listModels } from './ai.js';
 import { PORT as CHATGPT_PORT, startLogin, finishLogin } from './chatgpt-login.js';
 import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, savedContactPhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime, msgKey, ackLevel, warmupCap, WARMUP_DAYS } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
@@ -64,6 +64,9 @@ const statsStmt = db.prepare('SELECT status, COUNT(*) AS n FROM recipients WHERE
 const uncheckedStmt = db.prepare(`SELECT COUNT(*) AS n FROM recipients r LEFT JOIN contacts k ON k.phone = r.phone
   WHERE r.campaign_id = ? AND r.status = 'pending' AND (k.checked_at IS NULL OR k.checked_at < ?)`);
 // delivery ticks (message.ack) and replies for the Sent → Delivered → Read → Replied funnel
+const followStmt = db.prepare(`SELECT COALESCE(SUM(followup_status = 'sent'), 0) AS sent, COALESCE(SUM(followup_status = 'skipped'), 0) AS skipped,
+  COALESCE(SUM(followup_status = 'failed'), 0) AS failed, COALESCE(SUM(followup_status IS NULL), 0) AS waiting
+  FROM recipients WHERE campaign_id = ? AND status = 'sent'`);
 const ticksStmt = db.prepare(`SELECT COUNT(delivered_at) AS delivered, COUNT(read_at) AS read, COALESCE(SUM(ack_failed), 0) AS ack_failed,
   COALESCE(SUM(EXISTS (SELECT 1 FROM replies p WHERE p.phone = x.phone AND p.direction = 'in' AND p.created_at >= x.sent_at)), 0) AS replied
   FROM recipients x WHERE x.campaign_id = ? AND x.status = 'sent'`);
@@ -72,6 +75,7 @@ function present(c) {
   for (const r of statsStmt.all(c.id)) { stats[r.status] = r.n; stats.total += r.n; }
   stats.unchecked = uncheckedStmt.get(c.id, freshSince()).n;
   Object.assign(stats, ticksStmt.get(c.id));
+  if (c.followup_on || c.followup_text) stats.followup = followStmt.get(c.id);
   return { ...c, session_ids: parseJson(c.session_ids, []), alt_messages: parseJson(c.alt_messages, []),
     alt_media: parseJson(c.alt_media, []).map(({ name, type }) => ({ name, type })), stats,
     review: parseJson(c.review, null), reviewed: c.review_hash === versionsHash(c) };
@@ -170,6 +174,40 @@ async function parseUpload(file) {
     return rowsToEntries(rows);
   }
   throw fail(400, 'Unsupported file type (use .xlsx, .csv or .txt)');
+}
+
+const STAGES = ['interested', 'ordered', 'paid', 'lost'];
+
+/** Validated { stage, tag } filter for contacts. stage 'none' = no stage set; '' = any. */
+function contactFilter(q) {
+  const stage = String(q?.stage ?? '').trim();
+  if (stage && stage !== 'none' && !STAGES.includes(stage)) throw fail(400, 'Unknown stage');
+  return { stage, tag: String(q?.tag ?? '').trim().slice(0, 40) };
+}
+
+/** SQL WHERE parts for a contact filter on alias k. */
+function contactWhere({ stage, tag }) {
+  const where = [];
+  const args = [];
+  if (stage) { where.push('k.stage = ?'); args.push(stage === 'none' ? '' : stage); }
+  if (tag) { where.push('EXISTS (SELECT 1 FROM json_each(k.tags) t WHERE t.value = ? COLLATE NOCASE)'); args.push(tag); }
+  return { where, args };
+}
+
+/** Import entries from the contact book by stage and tag, in the same shape as a pasted list. */
+function fromContacts(q) {
+  const f = contactFilter(q);
+  if (!f.stage && !f.tag) throw fail(400, 'Pick a stage or a tag');
+  const { where, args } = contactWhere(f);
+  const rows = db.prepare(`SELECT k.phone, k.name, k.vars FROM contacts k WHERE ${where.join(' AND ')} ORDER BY k.updated_at DESC LIMIT 50000`).all(...args);
+  if (!rows.length) throw fail(400, 'No contacts have that stage and tag');
+  const columns = new Set();
+  const entries = rows.map((k, i) => {
+    const vars = { ...parseJson(k.vars, {}), ...(k.name ? { name: k.name } : {}) };
+    Object.keys(vars).forEach((c) => columns.add(c));
+    return { raw: `+${k.phone}`, row: i + 1, vars };
+  });
+  return { entries, columns: [...columns], fromContacts: true };
 }
 
 function parsePasted(text) {
@@ -353,6 +391,11 @@ async function sortReply(id) {
       const added = auto ? addOptout(r.phone, `AI: ${out.label.replace('_', ' ')}`) : 0;
       db.prepare('UPDATE replies SET label = ?, confidence = ?, reason = ?, status = ?, opted_out = ? WHERE id = ?')
         .run(out.label, out.confidence, out.reason, stop && !auto ? 'review' : 'done', added, id);
+      // a clear "I want it" starts the deal; a stage the owner already set is never changed
+      if (out.label === 'interested' && out.confidence === 'high') {
+        db.prepare(`INSERT INTO contacts (phone, name, stage) VALUES (?, ?, 'interested')
+          ON CONFLICT(phone) DO UPDATE SET stage = 'interested', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE contacts.stage = ''`).run(r.phone, r.name);
+      }
     });
     logEvent(null, 'info', `AI sorted a reply from ${r.phone} as ${out.label} (${out.confidence})${auto ? ', added to opt-outs' : ''}`);
   } catch (e) {
@@ -875,6 +918,23 @@ app.put('/api/campaigns/:id', (req, res) => {
   res.json({ campaign: fresh(c.id) });
 });
 
+/** Follow-up settings can change in any state but cancelled, so one can be added after the first send is done. */
+app.put('/api/campaigns/:id/followup', (req, res) => {
+  const c = req.campaign;
+  if (c.status === 'cancelled') throw fail(409, 'Campaign is cancelled');
+  const b = req.body || {};
+  const on = b.on === true;
+  const text = str(b.text, 'text', 20000).trim();
+  const days = int(b.days, 'days', 1, 30);
+  const ifRead = b.if_read === true;
+  if (on && !text) throw fail(400, 'Write the follow-up message first');
+  if (on && !/\bstop\b|إلغاء|الغاء|ستوب|وقف/i.test(text)) throw fail(400, 'Add a line on how to stop, like "Reply STOP to stop these messages"');
+  db.prepare('UPDATE campaigns SET followup_on = ?, followup_text = ?, followup_days = ?, followup_if_read = ? WHERE id = ?')
+    .run(on ? 1 : 0, text, days, ifRead ? 1 : 0, c.id);
+  logEvent(c.id, 'info', on ? `Follow-up on: ${days} day${days === 1 ? '' : 's'} after the first message${ifRead ? ', only to people who read it' : ''}` : 'Follow-up off');
+  res.json({ campaign: fresh(c.id) });
+});
+
 // Check every pending number for WhatsApp before starting; the worker paces it like sending
 app.post('/api/campaigns/:id/check', (req, res) => {
   const c = req.campaign;
@@ -975,9 +1035,10 @@ app.post('/api/campaigns/:id/duplicate', (req, res) => {
   const media = mediaList(c).filter((m) => fs.existsSync(m.path));
   const id = tx(() => {
     const newId = Number(db.prepare(`INSERT INTO campaigns (name, message, alt_messages, session_ids, min_delay, max_delay, daily_cap, batch_size,
-      batch_pause, quiet_start, quiet_end, check_numbers, skip_recent_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      batch_pause, quiet_start, quiet_end, check_numbers, skip_recent_days, followup_on, followup_text, followup_days, followup_if_read)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(`${c.name} (copy)`.slice(0, 200), c.message, c.alt_messages, c.session_ids, c.min_delay, c.max_delay, c.daily_cap, c.batch_size,
-        c.batch_pause, c.quiet_start, c.quiet_end, c.check_numbers, c.skip_recent_days).lastInsertRowid);
+        c.batch_pause, c.quiet_start, c.quiet_end, c.check_numbers, c.skip_recent_days, c.followup_on, c.followup_text, c.followup_days, c.followup_if_read).lastInsertRowid);
     const [main, ...alts] = media.map((m) => {
       const dest = mediaPath(newId, m.path);
       fs.copyFileSync(m.path, dest);
@@ -1016,6 +1077,7 @@ app.post('/api/campaigns/:id/recipients', upload.single('file'), h(async (req, r
   let parsed;
   if (req.file) parsed = await parseUpload(req.file);
   else if (typeof req.body?.text === 'string' && req.body.text.trim()) parsed = parsePasted(req.body.text);
+  else if (req.body?.contacts && typeof req.body.contacts === 'object') parsed = fromContacts(req.body.contacts);
   else throw fail(400, 'Upload a file or paste numbers');
 
   const country = forced || likelyCountry(parsed.entries.map((e) => e.raw));
@@ -1027,7 +1089,7 @@ app.post('/api/campaigns/:id/recipients', upload.single('file'), h(async (req, r
   const seen = new Set();
   const byCountry = new Map();
   const isOptedOut = db.prepare('SELECT 1 FROM optouts WHERE phone = ?');
-  const source = String(req.file?.originalname || 'pasted').slice(0, 200);
+  const source = String(req.file?.originalname || (parsed.fromContacts ? 'contacts' : 'pasted')).slice(0, 200);
   // keep everyone in the contact book; newer columns win, an existing name is only replaced by a non-empty one
   const saveContact = db.prepare(`INSERT INTO contacts (phone, name, vars, source) VALUES (?, ?, ?, ?)
     ON CONFLICT(phone) DO UPDATE SET vars = json_patch(contacts.vars, excluded.vars),
@@ -1257,17 +1319,20 @@ app.get('/api/inbox', (req, res) => {
 });
 
 function conversation(phone) {
-  const sent = db.prepare(`SELECT x.id, x.text, x.sent_at AS at, x.session_id, x.vars, c.name AS campaign, c.message, c.media_path
+  const sent = db.prepare(`SELECT x.id, x.text, x.sent_at AS at, x.session_id, x.vars, x.followup_status, x.followup_at, x.followup_text,
+      c.name AS campaign, c.message, c.media_path
     FROM recipients x JOIN campaigns c ON c.id = x.campaign_id WHERE x.phone = ? AND x.status = 'sent' ORDER BY x.sent_at`).all(phone);
   const replies = db.prepare('SELECT id, direction, name, text, label, confidence, reason, opted_out, session_id, created_at AS at FROM replies WHERE phone = ? ORDER BY id').all(phone);
   if (!sent.length && !replies.length) throw fail(404, 'No conversation with this number');
-  const contact = db.prepare('SELECT name, source, consent, vars, wa_id FROM contacts WHERE phone = ?').get(phone);
+  const contact = db.prepare('SELECT name, source, consent, vars, wa_id, stage, tags FROM contacts WHERE phone = ?').get(phone);
   const optout = db.prepare('SELECT reason, created_at FROM optouts WHERE phone = ?').get(phone);
   const last = sent.at(-1);
   const messages = [
     // sends from before the text was stored show the campaign's message as written, with {{fields}} filled in
     ...sent.map((x) => ({ kind: 'campaign', at: x.at, campaign: x.campaign, session_id: x.session_id, media: !!x.media_path,
       text: x.text ?? fillVars(x.message, parseJson(x.vars, {})), exact: x.text !== null })),
+    ...sent.filter((x) => x.followup_status === 'sent').map((x) => ({ kind: 'campaign', followup: true, at: x.followup_at, campaign: x.campaign,
+      session_id: x.session_id, media: false, text: x.followup_text, exact: true })),
     ...replies.map((r) => ({ kind: r.direction, ...r })),
   ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   return {
@@ -1275,6 +1340,8 @@ function conversation(phone) {
     name: contact?.name || replies.findLast((r) => r.name)?.name || '',
     vars: { ...parseJson(last?.vars, {}), ...parseJson(contact?.vars, {}) },
     consent: contact?.consent || contact?.source || '',
+    stage: contact?.stage ?? '',
+    tags: parseJson(contact?.tags, []),
     optout: optout ?? null,
     session_id: last?.session_id ?? null,
     chat_id: typeof contact?.wa_id === 'string' && contact.wa_id.endsWith('@c.us') ? contact.wa_id : `${phone}@c.us`,
@@ -1310,6 +1377,47 @@ app.post('/api/inbox/:phone/send', h(async (req, res) => {
   res.json({ conversation: out });
 }));
 
+/** AI drafts a reply from the owner's business facts; a person edits and sends it. */
+app.post('/api/inbox/:phone/draft', h(async (req, res) => {
+  const c = conversation(inboxPhone(req));
+  if (c.optout) throw fail(409, 'This number opted out, so there is nothing to reply');
+  const facts = savedSettings().BUSINESS_FACTS ?? '';
+  if (!facts.trim()) throw fail(400, 'Write your business info first in Settings → AI, so the AI has facts to answer from');
+  if (!aiEnabled()) throw fail(400, aiProblem());
+  const thread = c.messages.filter((m) => m.text).map((m) => ({ from: m.kind === 'in' ? 'customer' : 'business', text: m.text }));
+  try {
+    res.json(await draftReply(facts, thread));
+  } catch (e) {
+    throw fail(502, aiFailure(e));
+  }
+}));
+
+/** AI rewrites the owner's typed reply in the tone they picked; they still press Send. */
+app.post('/api/rephrase', h(async (req, res) => {
+  const text = str(req.body?.text, 'text', 4000, { required: true }).trim();
+  const tone = String(req.body?.tone ?? '');
+  if (!text) throw fail(400, 'Write your reply first, then rephrase it');
+  if (!TONES[tone]) throw fail(400, 'Pick a tone');
+  if (!aiEnabled()) throw fail(400, aiProblem());
+  try {
+    res.json({ text: await rephrase(text, tone) });
+  } catch (e) {
+    throw fail(502, aiFailure(e));
+  }
+}));
+
+// ---------- business facts (for AI drafts) ----------
+
+app.get('/api/business-facts', (req, res) => res.json({ facts: savedSettings().BUSINESS_FACTS ?? '' }));
+
+/** What the business sells, prices, hours, address, delivery: the only facts AI drafts may use. */
+app.put('/api/business-facts', (req, res) => {
+  const facts = str(req.body?.facts, 'facts', 8000).trim();
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run('BUSINESS_FACTS', facts);
+  settingsCache = null;
+  res.json({ facts });
+});
+
 /** done: nothing more to say · optout: stop messaging this number. */
 app.post('/api/inbox/:phone', (req, res) => {
   const c = conversation(inboxPhone(req));
@@ -1342,15 +1450,43 @@ app.get('/api/contacts', (req, res) => {
   const q = String(req.query.q ?? '').trim().slice(0, 100);
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-  const where = q ? "WHERE k.phone LIKE ? ESCAPE '\\' OR k.name LIKE ? ESCAPE '\\'" : '';
-  const args = q ? [like, like] : [];
+  const f = contactWhere(contactFilter(req.query));
+  if (q) { f.where.unshift("(k.phone LIKE ? ESCAPE '\\' OR k.name LIKE ? ESCAPE '\\')"); f.args.unshift(like, like); }
+  const where = f.where.length ? `WHERE ${f.where.join(' AND ')}` : '';
+  const args = f.args;
   const total = db.prepare(`SELECT COUNT(*) AS n FROM contacts k ${where}`).get(...args).n;
-  const contacts = db.prepare(`SELECT k.phone, k.name, k.source, k.consent, k.on_whatsapp, k.checked_at, k.created_at,
+  const contacts = db.prepare(`SELECT k.phone, k.name, k.source, k.consent, k.on_whatsapp, k.checked_at, k.created_at, k.stage, k.tags,
       (SELECT COUNT(*) FROM recipients r WHERE r.phone = k.phone AND r.status = 'sent') AS sent,
       (SELECT MAX(sent_at) FROM recipients r WHERE r.phone = k.phone) AS last_sent,
       EXISTS (SELECT 1 FROM optouts o WHERE o.phone = k.phone) AS opted_out
-    FROM contacts k ${where} ORDER BY k.updated_at DESC LIMIT 50 OFFSET ?`).all(...args, (page - 1) * 50);
-  res.json({ contacts, total, page, pages: Math.max(1, Math.ceil(total / 50)) });
+    FROM contacts k ${where} ORDER BY k.updated_at DESC LIMIT 50 OFFSET ?`).all(...args, (page - 1) * 50)
+    .map((k) => ({ ...k, tags: parseJson(k.tags, []) }));
+  res.json({ contacts, total, page, pages: Math.max(1, Math.ceil(total / 50)), tags: allTags(), stages: stageCounts() });
+});
+
+const allTags = () => db.prepare(`SELECT t.value AS tag, COUNT(*) AS n FROM contacts k, json_each(k.tags) t
+  GROUP BY t.value COLLATE NOCASE ORDER BY n DESC, t.value LIMIT 200`).all();
+const stageCounts = () => Object.fromEntries(db.prepare("SELECT stage, COUNT(*) AS n FROM contacts WHERE stage != '' GROUP BY stage").all().map((r) => [r.stage, r.n]));
+
+/** Set a contact's deal stage and tags (and optionally name). Creates the contact if it isn't in the book yet. */
+app.put('/api/contacts/:phone', (req, res) => {
+  const phone = inboxPhone(req);
+  const b = req.body || {};
+  const cur = db.prepare('SELECT name, stage, tags FROM contacts WHERE phone = ?').get(phone) ?? { name: '', stage: '', tags: '[]' };
+  const stage = 'stage' in b ? String(b.stage ?? '') : cur.stage;
+  if (stage && !STAGES.includes(stage)) throw fail(400, 'Unknown stage');
+  let tags = parseJson(cur.tags, []);
+  if ('tags' in b) {
+    if (!Array.isArray(b.tags) || b.tags.length > 20) throw fail(400, 'Up to 20 tags');
+    const seen = new Set();
+    tags = b.tags.map((t) => str(t, 'tag', 40).trim().replace(/\s+/g, ' ')).filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
+  }
+  const name = 'name' in b ? str(b.name, 'name', 200).trim() : cur.name;
+  db.prepare(`INSERT INTO contacts (phone, name, stage, tags) VALUES (?, ?, ?, ?)
+    ON CONFLICT(phone) DO UPDATE SET name = excluded.name, stage = excluded.stage, tags = excluded.tags,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`).run(phone, name, stage, JSON.stringify(tags));
+  if (stage !== cur.stage) logEvent(null, 'info', `${phone} moved to ${stage || 'no stage'}`);
+  res.json({ contact: { phone, name, stage, tags } });
 });
 
 /** wa.me link (and QR) customers use to message the shop first with the join word. */

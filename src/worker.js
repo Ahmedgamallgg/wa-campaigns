@@ -69,10 +69,11 @@ export function dailyLimit(sid, campaignCap) {
  */
 export function recentlyMessaged(phone, campaignId, days) {
   if (!(days > 0)) return null;
-  return db.prepare(`SELECT x.sent_at, c.name FROM recipients x JOIN campaigns c ON c.id = x.campaign_id
-    WHERE x.phone = ? AND x.status = 'sent' AND x.campaign_id != ? AND x.sent_at >= ?
+  // a follow-up counts as the latest message from that campaign
+  return db.prepare(`SELECT MAX(x.sent_at, COALESCE(x.followup_at, '')) AS sent_at, c.name FROM recipients x JOIN campaigns c ON c.id = x.campaign_id
+    WHERE x.phone = ? AND x.status = 'sent' AND x.campaign_id != ? AND MAX(x.sent_at, COALESCE(x.followup_at, '')) >= ?
     AND NOT EXISTS (SELECT 1 FROM replies p WHERE p.phone = x.phone AND p.direction = 'in' AND p.created_at >= x.sent_at)
-    ORDER BY x.sent_at DESC LIMIT 1`).get(phone, campaignId, new Date(Date.now() - days * 86400000).toISOString()) ?? null;
+    ORDER BY 1 DESC LIMIT 1`).get(phone, campaignId, new Date(Date.now() - days * 86400000).toISOString()) ?? null;
 }
 
 export const recentNote = (hit) => `Messaged by "${hit.name}" on ${hit.sent_at.slice(0, 10)} with no reply yet`;
@@ -230,6 +231,82 @@ async function tick() {
     }
   }
   checkTick(byId, now);
+  followTick(byId, now);
+}
+
+/**
+ * Follow-ups: one more message, N days after the first, from the same number, to people who haven't replied.
+ * Runs for running and completed campaigns; pausing or cancelling stops it. Same pacing, limits and quiet hours.
+ */
+function followTick(byId, now) {
+  const campaigns = db.prepare("SELECT * FROM campaigns WHERE followup_on = 1 AND followup_text != '' AND status IN ('running', 'completed') ORDER BY id").all();
+  for (const c of campaigns) {
+    if (inFuture(c.paused_until, now) || inQuietHours(c.quiet_start, c.quiet_end)) continue;
+    const due = new Date(now - c.followup_days * 86400000).toISOString();
+    const free = new Set(parseIds(c.session_ids).filter((sid) => {
+      const s = byId.get(sid);
+      const r = rt(sid);
+      return s && s.status === 'ready' && !s.restriction && !r.busy && (r.nextAt ?? 0) <= now && !r.benchedUntil && todayCount(sid) < dailyLimit(sid, c.daily_cap);
+    }));
+    if (!free.size) continue;
+    const recs = db.prepare(`SELECT * FROM recipients WHERE campaign_id = ? AND status = 'sent' AND followup_status IS NULL AND sent_at <= ?
+      ${c.followup_if_read ? 'AND read_at IS NOT NULL' : ''} ORDER BY sent_at LIMIT 200`).all(c.id, due);
+    for (const rec of recs) {
+      const why = followupSkip(rec);
+      if (why) {
+        db.prepare("UPDATE recipients SET followup_status = 'skipped', followup_error = ? WHERE id = ?").run(why, rec.id);
+        continue;
+      }
+      if (!free.has(rec.session_id)) continue; // the number that sent the first message is busy; try next tick
+      free.delete(rec.session_id);
+      rt(rec.session_id).busy = true;
+      sendFollowup(c, rec, rec.session_id);
+      if (!free.size) break;
+    }
+  }
+}
+
+/** Why a follow-up should not go to this person, or ''. */
+export function followupSkip(rec) {
+  if (db.prepare('SELECT 1 FROM optouts WHERE phone = ?').get(rec.phone)) return 'Opted out';
+  if (db.prepare("SELECT 1 FROM replies WHERE phone = ? AND direction = 'in' AND created_at >= ?").get(rec.phone, rec.sent_at)) return 'Replied';
+  const stage = db.prepare('SELECT stage FROM contacts WHERE phone = ?').get(rec.phone)?.stage;
+  if (stage === 'ordered' || stage === 'paid' || stage === 'lost') return `Marked ${stage}`;
+  return '';
+}
+
+async function sendFollowup(c, rec, sid) {
+  const r = rt(sid);
+  let gap = randInt(Math.max(5, c.min_delay), Math.max(5, c.min_delay, c.max_delay)) * 1000;
+  try {
+    let vars = {};
+    try { vars = JSON.parse(rec.vars || '{}'); } catch {}
+    const text = renderMessage(c.followup_text, vars);
+    const known = db.prepare('SELECT wa_id FROM contacts WHERE phone = ?').get(rec.phone);
+    const chatId = known?.wa_id?.endsWith('@c.us') ? known.wa_id : `${rec.phone}@c.us`;
+    await openwa.sendText(sid, chatId, text, `wac-${c.id}-${rec.id}-f1`);
+    tx(() => {
+      db.prepare("UPDATE recipients SET followup_status = 'sent', followup_at = ?, followup_text = ?, followup_error = NULL WHERE id = ?")
+        .run(new Date().toISOString(), text, rec.id);
+      countSend(sid);
+    });
+    r.fails = 0;
+  } catch (e) {
+    const status = e instanceof OpenWAError ? e.status : 0;
+    if (status === 429 || e?.code === 'SEND_PACING_LIMITED' || e?.code === 'IDEMPOTENCY_KEY_IN_PROGRESS' || e?.notSent) {
+      // nothing went out; leave it waiting and try again later
+      gap = Math.max(gap, (Number(e.retryAfterSeconds) > 0 ? Number(e.retryAfterSeconds) : 600) * 1000);
+    } else {
+      // may or may not have been delivered: never retried automatically, so nobody gets it twice
+      db.prepare("UPDATE recipients SET followup_status = 'failed', followup_error = ? WHERE id = ?").run(String(e.message).slice(0, 300), rec.id);
+      if (++r.fails >= config.sessionFailureTrip) bench(sid, c.id, `${r.fails} sends failed in a row`);
+      gap = Math.max(gap, 30000);
+    }
+    logEvent(c.id, 'warn', `Follow-up to ${rec.phone} via ${sid}: ${e.message}`);
+  } finally {
+    r.busy = false;
+    r.nextAt = Math.max(r.nextAt ?? 0, Date.now() + gap);
+  }
 }
 
 /** Pre-start WhatsApp checks: same numbers, same pacing slots as sending, never during a send. */

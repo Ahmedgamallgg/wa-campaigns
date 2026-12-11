@@ -26,7 +26,9 @@ reply lands in one inbox where AI sorts out who wants to order, who has a questi
 - **Personal messages.** `{{name}}` and other columns from your sheet, word choices (`{Hi|Hello}`),
   several versions per campaign, and one attachment.
 - **One inbox.** Replies from every number and campaign in one place. Answer from the number that sent
-  the campaign.
+  the campaign, and let AI rephrase your reply in a tone or draft one you check before sending.
+- **Know where each customer is.** Mark people Interested, Ordered or Paid, tag them (VIP, Giza branch), and send
+  the next campaign to just that group.
 - **AI that suggests, never sends.** Sorts replies in Egyptian Arabic, Franco and English, and reads your
   message before a campaign starts. Use Claude, OpenAI, your ChatGPT plan or OpenCode.
 - **Respectful by default.** STOP replies are honoured right away, numbers not on WhatsApp are skipped,
@@ -79,6 +81,21 @@ right to left. The choice is kept in the browser. English stays the default.
 
 Every reply comes to the Inbox, already sorted: Interested, Question, Wants to stop, Wrong number. Reply
 right there, or stop messaging a number with one click.
+
+- **Rephrase in a tone.** Type your reply, pick a tone (Friendly, Professional, Shorter, Persuasive, Apologetic)
+  and press Rephrase. AI rewrites it in the same language and dialect, keeping prices, dates and `{{name}}`.
+  Undo brings your own words back. Only the text you typed goes to the AI.
+- **Draft with AI.** Write your business info once in Settings → AI. "Draft with AI" writes a reply from that
+  and the conversation only, in the customer's language, and never invents prices or hours. You read it, change
+  it and press Send. Only the business info and the messages go to the AI.
+- **Stage and tags.** Beside each conversation, and on the Contacts page: a stage (Interested, Ordered, Paid,
+  Not interested) and free tags. A clear "I want it" reply sorted by AI marks the person Interested if they have
+  no stage yet. On a campaign's Recipients tab, "Or from your contacts" adds everyone with a stage and tag, for
+  example everyone Interested who hasn't ordered.
+- **Follow-up.** On the Sending tab, turn on one more message N days after the first, from the same number. It
+  skips anyone who replied, opted out or is marked Ordered, Paid or Not interested, and can be limited to people
+  who read the first message (needs the `message.ack` webhook). It runs while the campaign sends and after it
+  completes, with the same pacing, limits and quiet hours; pausing or cancelling stops it.
 
 <img src="docs/screenshots/inbox.png" alt="Inbox: list of replies with labels, a conversation in Arabic, and the customer's details">
 
