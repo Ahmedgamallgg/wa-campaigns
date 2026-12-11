@@ -117,3 +117,40 @@ test('whyInvalid says why a phone cell was skipped', () => {
   assert.equal(whyInvalid('01912345678', 'EG'), 'Not a valid phone number in Egypt, and no country code fits it');
   assert.match(whyInvalid('+20 12', 'EG'), /country code it starts with/);
 });
+
+import { warmupDay, warmupCap, msgKey, ackLevel, guardReason } from '../src/utils.js';
+
+test('warm-up ramp: day 1 before the first send, rises, ends after 14 days', () => {
+  assert.equal(warmupDay(null, '2026-12-11'), 1);
+  assert.equal(warmupDay('2026-12-11', '2026-12-11'), 1);
+  assert.equal(warmupDay('2026-12-01', '2026-12-11'), 11);
+  assert.equal(warmupDay('2026-11-28', '2026-12-11'), 14);
+  assert.equal(warmupDay('2026-11-27', '2026-12-11'), 0);
+  assert.deepEqual([1, 3, 4, 5, 6, 7, 8, 10, 11, 14].map(warmupCap), [20, 20, 30, 30, 50, 50, 80, 80, 120, 120]);
+  assert.equal(warmupCap(0), Infinity);
+});
+
+test('msgKey matches a send id to its ack in either form', () => {
+  assert.equal(msgKey('true_201011112222@c.us_3EB0ABC'), '3EB0ABC');
+  assert.equal(msgKey('3EB0ABC'), '3EB0ABC');
+  assert.equal(msgKey({ _serialized: 'true_201011112222@c.us_3EB0ABC', id: '3EB0ABC' }), '3EB0ABC');
+  assert.equal(msgKey(null), null);
+  assert.equal(msgKey(42), null);
+});
+
+test('ackLevel reads numbers and names', () => {
+  assert.deepEqual([2, '3', 'read', 'DELIVERED', 'failed', -1, 'played'].map(ackLevel), [2, 3, 3, 2, -1, -1, 4]);
+  assert.equal(ackLevel('nonsense'), null);
+  assert.equal(ackLevel(9), null);
+});
+
+test('guardReason trips on opt-outs, invalid numbers and failed delivery, only with enough sends', () => {
+  const t = { min: 50, optoutPct: 2, invalidPct: 20, ackFailPct: 10 };
+  const base = { attempts: 100, sent: 100, optedOut: 0, invalid: 0, ackFailed: 0 };
+  assert.equal(guardReason(base, t), null);
+  assert.match(guardReason({ ...base, optedOut: 3 }, t), /3 of the last 100 people messaged opted out/);
+  assert.equal(guardReason({ ...base, optedOut: 2 }, t), null); // exactly 2% is allowed
+  assert.equal(guardReason({ ...base, attempts: 30, sent: 30, optedOut: 5 }, t), null); // too few to judge
+  assert.match(guardReason({ ...base, sent: 75, invalid: 25 }, t), /not on WhatsApp/);
+  assert.match(guardReason({ ...base, ackFailed: 11 }, t), /failed to deliver/);
+});

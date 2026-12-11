@@ -203,3 +203,68 @@ export function messageChecks(versions, { columns = [], hasMedia = false } = {})
   });
   return out;
 }
+
+// ---------- safety pack ----------
+
+/** Warm-up ramp for a new number: [last day of the step, daily limit]. From day 15 the campaign's own limit applies. */
+export const WARMUP = [[3, 20], [5, 30], [7, 50], [10, 80], [14, 120]];
+export const WARMUP_DAYS = WARMUP.at(-1)[0];
+
+/**
+ * Day of the warm-up a number is on (1-based), or 0 once it is over.
+ * @param {string|null} firstDay YYYY-MM-DD of its first send; null = not sent yet, so day 1
+ * @param {string} today YYYY-MM-DD in the app's time zone
+ * @returns {number}
+ */
+export function warmupDay(firstDay, today) {
+  if (!firstDay) return 1;
+  const d = Math.round((Date.parse(today) - Date.parse(firstDay)) / 86400000) + 1;
+  return d > WARMUP_DAYS ? 0 : Math.max(1, d);
+}
+
+/** @param {number} day from warmupDay @returns {number} the ramp's daily limit, Infinity once warmed up */
+export const warmupCap = (day) => (day ? WARMUP.find(([last]) => day <= last)[1] : Infinity);
+
+/**
+ * The part of a WhatsApp message id that is the same in the send result and in acks.
+ * whatsapp-web.js serializes ids as `true_<chat>_<id>`, and either form may come back.
+ * @param {unknown} id string or { _serialized, id }
+ * @returns {string|null}
+ */
+export function msgKey(id) {
+  const s = typeof id === 'string' ? id : id && typeof id === 'object' ? (id._serialized ?? id.id) : null;
+  if (typeof s !== 'string' || !s) return null;
+  return s.split('_').at(-1).slice(0, 200) || null;
+}
+
+const ACK_NAMES = { error: -1, failed: -1, pending: 0, server: 1, sent: 1, device: 2, delivered: 2, read: 3, played: 4 };
+/**
+ * whatsapp-web.js ack level: -1 failed, 1 sent, 2 delivered, 3 read, 4 played. null if unknown.
+ * @param {unknown} v number or name
+ * @returns {number|null}
+ */
+export function ackLevel(v) {
+  if (typeof v === 'number' && Number.isInteger(v) && v >= -1 && v <= 4) return v;
+  if (typeof v === 'string' && /^-?\d$/.test(v)) return ackLevel(Number(v));
+  return ACK_NAMES[String(v ?? '').toLowerCase()] ?? null;
+}
+
+/**
+ * Auto-pause rules over a campaign's latest sends. Thresholds are Sadaa's own heuristics, not WhatsApp numbers.
+ * @param {{ attempts: number, sent: number, optedOut: number, invalid: number, ackFailed: number }} w the window
+ * @param {{ min: number, optoutPct: number, invalidPct: number, ackFailPct: number }} t
+ * @returns {string|null} why to pause, or null
+ */
+export function guardReason(w, t) {
+  const pct = (n, of) => Math.round((n / of) * 1000) / 10;
+  if (w.sent >= t.min && pct(w.optedOut, w.sent) > t.optoutPct) {
+    return `${w.optedOut} of the last ${w.sent} people messaged opted out (${pct(w.optedOut, w.sent)}%, the limit is ${t.optoutPct}%). People who don't want these messages report them, and reports get numbers banned`;
+  }
+  if (w.attempts >= t.min && pct(w.invalid, w.attempts) > t.invalidPct) {
+    return `${w.invalid} of the last ${w.attempts} numbers are not on WhatsApp (${pct(w.invalid, w.attempts)}%, the limit is ${t.invalidPct}%). The list may be old or bought, which WhatsApp treats as spam`;
+  }
+  if (w.sent >= t.min && pct(w.ackFailed, w.sent) > t.ackFailPct) {
+    return `WhatsApp failed to deliver ${w.ackFailed} of the last ${w.sent} messages (${pct(w.ackFailed, w.sent)}%, the limit is ${t.ackFailPct}%). The number may be limited`;
+  }
+  return null;
+}

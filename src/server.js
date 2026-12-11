@@ -13,15 +13,15 @@ import { db, tx, logEvent, freshSince } from './db.js';
 import qrcode from 'qrcode-generator';
 import { aiEnabled, aiName, aiProblem, aiConfig, classifyReply, reviewMessage, STOP_LABELS, AiNeedsHuman, PROVIDERS, useSettings, chatgptAccount, saveChatgptCredentials, disconnectChatgpt, chatgptSaved, listModels } from './ai.js';
 import { PORT as CHATGPT_PORT, startLogin, finishLogin } from './chatgpt-login.js';
-import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, savedContactPhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime } from './utils.js';
+import { replyIntent, messageChecks, renderMessage, fillVars, localNow, inQuietHours, normalizePhone, savedContactPhone, parsePhone, likelyCountry, whyInvalid, isSupportedCountry, getCountryCallingCode, mediaTypeFromMime, msgKey, ackLevel, warmupCap, WARMUP_DAYS } from './utils.js';
 import { openwa, OpenWAError } from './openwa.js';
-import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend } from './worker.js';
+import { getSessions, getRuntime, resetSession, loadMedia, mediaList, messageList, pickVariant, clearMediaCache, todayCount, startWorker, stopWorker, waitIdle, reserveSession, releaseSession, countSend, warmup, recentlyMessaged, recentNote } from './worker.js';
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const MEDIA_DIR = path.join(config.dataDir, 'media');
 const DAY_MS = 86400000;
 const PAGE_SIZE = 50;
-const RECIPIENT_STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out'];
+const RECIPIENT_STATUSES = ['pending', 'sending', 'sent', 'failed', 'invalid', 'opted_out', 'skipped'];
 const PHONE_ALIASES = ['phone', 'number', 'mobile', 'whatsapp', 'tel', 'رقم', 'الرقم', 'موبايل', 'هاتف'];
 const JOIN_WORD = 'اشترك';
 const JOIN_WELCOME_DEFAULT = 'أهلًا بيك! تم اشتراكك وهتوصلك عروضنا على الرقم ده.\nلو مش عايز رسايل تاني ابعت إلغاء في أي وقت.';
@@ -63,10 +63,15 @@ const statsStmt = db.prepare('SELECT status, COUNT(*) AS n FROM recipients WHERE
 // pending recipients whose WhatsApp check is missing or older than a week
 const uncheckedStmt = db.prepare(`SELECT COUNT(*) AS n FROM recipients r LEFT JOIN contacts k ON k.phone = r.phone
   WHERE r.campaign_id = ? AND r.status = 'pending' AND (k.checked_at IS NULL OR k.checked_at < ?)`);
+// delivery ticks (message.ack) and replies for the Sent → Delivered → Read → Replied funnel
+const ticksStmt = db.prepare(`SELECT COUNT(delivered_at) AS delivered, COUNT(read_at) AS read, COALESCE(SUM(ack_failed), 0) AS ack_failed,
+  COALESCE(SUM(EXISTS (SELECT 1 FROM replies p WHERE p.phone = x.phone AND p.direction = 'in' AND p.created_at >= x.sent_at)), 0) AS replied
+  FROM recipients x WHERE x.campaign_id = ? AND x.status = 'sent'`);
 function present(c) {
-  const stats = { total: 0, pending: 0, sending: 0, sent: 0, failed: 0, invalid: 0, opted_out: 0 };
+  const stats = { total: 0, pending: 0, sending: 0, sent: 0, failed: 0, invalid: 0, opted_out: 0, skipped: 0 };
   for (const r of statsStmt.all(c.id)) { stats[r.status] = r.n; stats.total += r.n; }
   stats.unchecked = uncheckedStmt.get(c.id, freshSince()).n;
+  Object.assign(stats, ticksStmt.get(c.id));
   return { ...c, session_ids: parseJson(c.session_ids, []), alt_messages: parseJson(c.alt_messages, []),
     alt_media: parseJson(c.alt_media, []).map(({ name, type }) => ({ name, type })), stats,
     review: parseJson(c.review, null), reviewed: c.review_hash === versionsHash(c) };
@@ -234,6 +239,7 @@ async function senderPhone(sender, m, sessionId) {
 async function handleWebhook(body) {
   if (!body || typeof body !== 'object') return;
   const event = String(body.event ?? body.type ?? '');
+  if (event === 'message.ack' || event === 'message.failed') return recordAck(event, body);
   if (event && event !== 'message.received' && event !== 'message') return;
   const m = [body.data, body.payload, body.message].find((v) => v && typeof v === 'object') ?? body;
   if (m.fromMe === true || m.fromMe === 'true' || m.id?.fromMe === true) return;
@@ -282,6 +288,20 @@ async function handleWebhook(body) {
   // the inbox shows it in the thread, already dealt with
   if (wasMessaged(phone)) db.prepare("INSERT INTO replies (phone, name, text, label, reason, status, opted_out, handled) VALUES (?, ?, ?, 'opt_out', 'STOP word', 'none', ?, 1)")
     .run(phone, name, text.slice(0, 2000), added ? 1 : 0);
+}
+
+/** Delivery ticks: message.ack (and message.failed) for a campaign message mark it delivered, read or failed. */
+function recordAck(event, body) {
+  const m = [body.data, body.payload, body.message].find((v) => v && typeof v === 'object') ?? body;
+  // [UNVERIFIED-OPENWA] field names follow whatsapp-web.js; capture a real message.ack before trusting the funnel
+  const key = msgKey(m.id ?? m.messageId ?? m.msgId ?? m.key?.id);
+  const level = event === 'message.failed' ? -1 : ackLevel(m.ack ?? m.status ?? m.ackName);
+  if (!key || level === null) return;
+  if (level === -1) db.prepare("UPDATE recipients SET ack_failed = 1 WHERE msg_key = ? AND status = 'sent'").run(key);
+  else if (level >= 2) {
+    db.prepare(`UPDATE recipients SET ack_failed = 0, delivered_at = COALESCE(delivered_at, ?1),
+      read_at = CASE WHEN ?2 >= 3 THEN COALESCE(read_at, ?1) ELSE read_at END WHERE msg_key = ?3 AND status = 'sent'`).run(nowIso(), level, key);
+  }
 }
 
 /** The automatic reply to someone who joined by QR: on unless the owner turned it off. */
@@ -599,6 +619,7 @@ app.get('/api/sessions', h(async (req, res) => {
       restriction: s.restriction ?? null, lastError: s.lastError ?? null, sentToday: todayCount(s.id),
       runtime: rt[s.id] ?? { nextAt: null, fails: 0, benchedUntil: null, busy: false },
       week: week.get(s.id) ?? { sent: 0, replied: 0, opted_out: 0 }, firstSentAt: first.get(s.id) ?? null,
+      warmup: warmupInfo(s.id),
     })),
     // last 24 hours across all numbers, for the stats above the cards
     day: db.prepare(`SELECT (SELECT COUNT(*) FROM recipients WHERE status = 'sent' AND sent_at >= ?1) AS sent,
@@ -606,6 +627,23 @@ app.get('/api/sessions', h(async (req, res) => {
       (SELECT COUNT(*) FROM optouts WHERE created_at >= ?1) AS opted_out`).get(since(1)),
   });
 }));
+
+/** Warm-up of a number plus its ramp limit for today and the next days (null = no ramp), for the send plan. */
+function warmupInfo(sid) {
+  const w = warmup(sid);
+  const caps = Array.from({ length: WARMUP_DAYS }, (_, k) => (w.day && w.day + k <= WARMUP_DAYS ? warmupCap(w.day + k) : null));
+  return { day: w.day, cap: Number.isFinite(w.cap) ? w.cap : null, off: w.off, days: WARMUP_DAYS, caps };
+}
+
+/** Skip the warm-up for a number that already sends a lot (an established business number), or turn it back on. */
+app.post('/api/sessions/:sid/warmup', (req, res) => {
+  const sid = str(req.params.sid, 'session id', 200);
+  const off = req.body?.off === true;
+  db.prepare(`INSERT INTO senders (session_id, warmup_off) VALUES (?, ?)
+    ON CONFLICT(session_id) DO UPDATE SET warmup_off = excluded.warmup_off`).run(sid, off ? 1 : 0);
+  logEvent(null, 'info', `Warm-up ${off ? 'skipped' : 'turned back on'} for ${sid}`);
+  res.json({ warmup: warmupInfo(sid) });
+});
 
 /** Add a number: OpenWA session names are 3-50 letters, digits or hyphens, and can't be renamed later. */
 app.post('/api/sessions', h(async (req, res) => {
@@ -817,6 +855,7 @@ app.put('/api/campaigns/:id', (req, res) => {
       v[k] = s;
     }
   }
+  if ('skip_recent_days' in b) v.skip_recent_days = int(b.skip_recent_days, 'skip_recent_days', 0, 90);
   if ('check_numbers' in b) {
     if (![true, false, 0, 1, '0', '1'].includes(b.check_numbers)) throw fail(400, 'check_numbers must be 0/1');
     v.check_numbers = b.check_numbers === true || b.check_numbers === 1 || b.check_numbers === '1' ? 1 : 0;
@@ -830,9 +869,9 @@ app.put('/api/campaigns/:id', (req, res) => {
     }
   }
   db.prepare(`UPDATE campaigns SET name = ?, message = ?, alt_messages = ?, session_ids = ?, min_delay = ?, max_delay = ?, daily_cap = ?,
-    batch_size = ?, batch_pause = ?, quiet_start = ?, quiet_end = ?, check_numbers = ?, scheduled_at = ? WHERE id = ?`)
+    batch_size = ?, batch_pause = ?, quiet_start = ?, quiet_end = ?, check_numbers = ?, scheduled_at = ?, skip_recent_days = ? WHERE id = ?`)
     .run(v.name, v.message, v.alt_messages, v.session_ids, v.min_delay, v.max_delay, v.daily_cap, v.batch_size, v.batch_pause,
-      v.quiet_start, v.quiet_end, v.check_numbers, v.scheduled_at, c.id);
+      v.quiet_start, v.quiet_end, v.check_numbers, v.scheduled_at, v.skip_recent_days, c.id);
   res.json({ campaign: fresh(c.id) });
 });
 
@@ -876,13 +915,30 @@ app.post('/api/campaigns/:id/start', (req, res) => {
   if (!c.message.trim() && !c.media_path) throw fail(400, 'Add a message or an attachment first');
   if (!c.media_path && messageList(c).some((m) => !m.trim())) throw fail(400, 'One version of the message is empty');
   if (!parseJson(c.session_ids, []).length) throw fail(400, 'Select at least one session');
-  const pending = db.prepare("SELECT COUNT(*) AS n FROM recipients WHERE campaign_id = ? AND status = 'pending'").get(c.id).n;
-  if (!pending) throw fail(400, 'No pending recipients');
-  // sending checks each number itself, so a pre-start check still running is no longer needed
-  db.prepare("UPDATE campaigns SET status = 'running', checking = 0, started_at = COALESCE(started_at, ?), paused_until = NULL, finished_at = NULL WHERE id = ?")
-    .run(nowIso(), c.id);
-  logEvent(c.id, 'info', `Campaign started (${pending} pending)`);
-  res.json({ campaign: fresh(c.id) });
+  const { pending, excluded } = tx(() => {
+    // take out opted-out people and people another campaign messaged lately with no reply, so the count is honest up front
+    const optedOut = db.prepare(`UPDATE recipients SET status = 'opted_out' WHERE campaign_id = ? AND status = 'pending'
+      AND phone IN (SELECT phone FROM optouts)`).run(c.id).changes;
+    let recent = 0;
+    if (c.skip_recent_days > 0) {
+      const skip = db.prepare("UPDATE recipients SET status = 'skipped', error = ? WHERE id = ?");
+      for (const r of db.prepare("SELECT id, phone FROM recipients WHERE campaign_id = ? AND status = 'pending'").all(c.id)) {
+        const hit = recentlyMessaged(r.phone, c.id, c.skip_recent_days);
+        if (hit) { skip.run(recentNote(hit), r.id); recent++; }
+      }
+    }
+    const n = db.prepare("SELECT COUNT(*) AS n FROM recipients WHERE campaign_id = ? AND status = 'pending'").get(c.id).n;
+    // throwing rolls the exclusions back, so changing the setting and starting again still works
+    if (!n && recent) throw fail(400, `No one left to message: ${[optedOut && `${optedOut} opted out`, `${recent} messaged by another campaign in the last ${c.skip_recent_days} days with no reply`].filter(Boolean).join(', ')}. To message them anyway, set "Skip people messaged in the last" to 0 days`);
+    if (!n) throw fail(400, 'No pending recipients');
+    // after an auto-pause the rules start a fresh window, so resuming isn't paused again by the same sends
+    db.prepare(`UPDATE campaigns SET status = 'running', checking = 0, started_at = COALESCE(started_at, ?1), paused_until = NULL, finished_at = NULL,
+      guard_since = CASE WHEN pause_reason IS NOT NULL THEN ?1 ELSE guard_since END, pause_reason = NULL WHERE id = ?2`).run(nowIso(), c.id);
+    return { pending: n, excluded: { optedOut, recent } };
+  });
+  const ex = [excluded.recent && `${excluded.recent} messaged recently by another campaign`, excluded.optedOut && `${excluded.optedOut} opted out`].filter(Boolean);
+  logEvent(c.id, 'info', `Campaign ${c.pause_reason ? 'resumed after an automatic pause' : 'started'} (${pending} pending${ex.length ? `; skipped ${ex.join(', ')}` : ''})`);
+  res.json({ campaign: fresh(c.id), excluded });
 });
 
 app.post('/api/campaigns/:id/pause', (req, res) => {
@@ -919,9 +975,9 @@ app.post('/api/campaigns/:id/duplicate', (req, res) => {
   const media = mediaList(c).filter((m) => fs.existsSync(m.path));
   const id = tx(() => {
     const newId = Number(db.prepare(`INSERT INTO campaigns (name, message, alt_messages, session_ids, min_delay, max_delay, daily_cap, batch_size,
-      batch_pause, quiet_start, quiet_end, check_numbers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      batch_pause, quiet_start, quiet_end, check_numbers, skip_recent_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(`${c.name} (copy)`.slice(0, 200), c.message, c.alt_messages, c.session_ids, c.min_delay, c.max_delay, c.daily_cap, c.batch_size,
-        c.batch_pause, c.quiet_start, c.quiet_end, c.check_numbers).lastInsertRowid);
+        c.batch_pause, c.quiet_start, c.quiet_end, c.check_numbers, c.skip_recent_days).lastInsertRowid);
     const [main, ...alts] = media.map((m) => {
       const dest = mediaPath(newId, m.path);
       fs.copyFileSync(m.path, dest);
@@ -1032,10 +1088,10 @@ app.get('/api/campaigns/:id/export.csv', (req, res) => {
   const cols = columnsOf(c.id);
   const esc = (v) => { let s = v === null || v === undefined ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // block spreadsheet formula injection
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const lines = [['phone', 'status', 'session_id', 'message_id', 'error', 'attempts', 'sent_at', ...cols].map(esc).join(',')];
+  const lines = [['phone', 'status', 'session_id', 'message_id', 'error', 'attempts', 'sent_at', 'delivered_at', 'read_at', ...cols].map(esc).join(',')];
   for (const r of db.prepare('SELECT * FROM recipients WHERE campaign_id = ? ORDER BY id').iterate(c.id)) {
     const vars = parseJson(r.vars, {});
-    lines.push([r.phone, r.status, r.session_id, r.message_id, r.error, r.attempts, r.sent_at, ...cols.map((k) => vars[k])].map(esc).join(','));
+    lines.push([r.phone, r.status, r.session_id, r.message_id, r.error, r.attempts, r.sent_at, r.delivered_at, r.read_at, ...cols.map((k) => vars[k])].map(esc).join(','));
   }
   res.set('Content-Type', 'text/csv; charset=utf-8');
   res.attachment(`campaign-${c.id}.csv`);

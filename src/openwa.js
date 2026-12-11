@@ -46,7 +46,7 @@ export const openwa = {
   // linking a new number: create, start (OpenWA then makes a QR), then scan the QR or enter a pairing code
   createSession: (name) => call('POST', '/sessions', { name }, 15000),
   startSession: (id) => call('POST', `/sessions/${enc(id)}/start`, null, 60000),
-  addWebhook: (id, url) => call('POST', `/sessions/${enc(id)}/webhooks`, { url, events: ['message.received'] }, 15000),
+  addWebhook: (id, url) => call('POST', `/sessions/${enc(id)}/webhooks`, { url, events: ['message.received', 'message.ack', 'message.failed'] }, 15000),
   // removing a number: logout unlinks it from the phone (200, or 400/409 when there is nothing linked), then delete (204)
   logoutSession: (id) => call('POST', `/sessions/${enc(id)}/logout`, null, 30000),
   deleteSession: (id) => call('DELETE', `/sessions/${enc(id)}`, null, 30000),
