@@ -3,7 +3,7 @@ import path from 'node:path';
 import { config } from './config.js';
 import { db, tx, logEvent, saveCheck, freshSince } from './db.js';
 import { openwa, OpenWAError } from './openwa.js';
-import { renderMessage, localNow, inQuietHours, mediaTypeFromMime, randInt } from './utils.js';
+import { renderMessage, localNow, inQuietHours, mediaTypeFromMime, randInt, warmupDay, warmupCap, msgKey, guardReason } from './utils.js';
 
 const SESSION_CACHE_MS = 15000;
 
@@ -49,6 +49,33 @@ export function getRuntime() {
 export function resetSession(id) {
   Object.assign(rt(id), { nextAt: null, fails: 0, benchedUntil: null });
 }
+
+/** Warm-up state of a number: { day, cap, off }. day 0 = warmed up. */
+export function warmup(sid) {
+  const row = db.prepare('SELECT first_day, warmup_off FROM senders WHERE session_id = ?').get(sid);
+  const day = warmupDay(row?.first_day ?? null, localNow().day);
+  return { day, cap: warmupCap(day), off: !!row?.warmup_off };
+}
+
+/** Today's limit for a number in a campaign: the campaign's limit, lower while the number warms up. */
+export function dailyLimit(sid, campaignCap) {
+  const w = warmup(sid);
+  return w.off ? campaignCap : Math.min(campaignCap, w.cap);
+}
+
+/**
+ * The last time another campaign messaged this phone in the past `days` days and got no reply since, or null.
+ * @returns {{ sent_at: string, name: string }|null}
+ */
+export function recentlyMessaged(phone, campaignId, days) {
+  if (!(days > 0)) return null;
+  return db.prepare(`SELECT x.sent_at, c.name FROM recipients x JOIN campaigns c ON c.id = x.campaign_id
+    WHERE x.phone = ? AND x.status = 'sent' AND x.campaign_id != ? AND x.sent_at >= ?
+    AND NOT EXISTS (SELECT 1 FROM replies p WHERE p.phone = x.phone AND p.direction = 'in' AND p.created_at >= x.sent_at)
+    ORDER BY x.sent_at DESC LIMIT 1`).get(phone, campaignId, new Date(Date.now() - days * 86400000).toISOString()) ?? null;
+}
+
+export const recentNote = (hit) => `Messaged by "${hit.name}" on ${hit.sent_at.slice(0, 10)} with no reply yet`;
 
 export function todayCount(sessionId) {
   return db.prepare('SELECT count FROM session_daily WHERE session_id = ? AND day = ?').get(sessionId, localNow().day)?.count ?? 0;
@@ -135,7 +162,7 @@ export async function reserveSession(ids, dailyCap) {
   for (const id of ids) {
     const s = byId.get(id);
     const r = rt(id);
-    if (!s || s.status !== 'ready' || s.restriction || (r.benchedUntil && r.benchedUntil > now) || todayCount(id) >= dailyCap) continue;
+    if (!s || s.status !== 'ready' || s.restriction || (r.benchedUntil && r.benchedUntil > now) || todayCount(id) >= dailyLimit(id, dailyCap)) continue;
     if (r.busy || (r.nextAt ?? 0) > now) { soonest = Math.min(soonest ?? Infinity, r.busy ? now + 5000 : r.nextAt); continue; }
     r.busy = true;
     return { sid: id };
@@ -187,8 +214,9 @@ async function tick() {
       const s = byId.get(id);
       const r = rt(id);
       return s && s.status === 'ready' && !s.restriction && !r.busy
-        && (r.nextAt ?? 0) <= now && !r.benchedUntil && todayCount(id) < c.daily_cap;
+        && (r.nextAt ?? 0) <= now && !r.benchedUntil && todayCount(id) < dailyLimit(id, c.daily_cap);
     });
+    if (guard(c, byId, now)) continue;
     if (!eligible.length) continue;
 
     const start = (rrIndex.get(c.id) ?? 0) % eligible.length;
@@ -287,8 +315,47 @@ function complete(c) {
 }
 
 function setRecipient(id, status, error, countAttempt = false) {
-  db.prepare(`UPDATE recipients SET status = ?, error = ?, attempts = attempts + ? WHERE id = ?`)
-    .run(status, error ?? null, countAttempt ? 1 : 0, id);
+  db.prepare(`UPDATE recipients SET status = ?, error = ?, attempts = attempts + ?, done_at = CASE WHEN ? IN ('invalid', 'failed') THEN ? END WHERE id = ?`)
+    .run(status, error ?? null, countAttempt ? 1 : 0, status, new Date().toISOString(), id);
+}
+
+const GUARD_EVERY_MS = 30000;
+const lastGuard = new Map(); // campaignId -> ms of the last rule check
+const restrictedSeen = new Set(); // numbers whose restriction already paused their campaigns
+
+/** Pause a running campaign and say why. Returns true if it was running. */
+export function autoPause(campaignId, reason) {
+  const { changes } = db.prepare("UPDATE campaigns SET status = 'paused', pause_reason = ? WHERE id = ? AND status = 'running'").run(reason.slice(0, 500), campaignId);
+  if (changes) logEvent(campaignId, 'error', `Paused by Sadaa: ${reason}`);
+  return changes > 0;
+}
+
+/**
+ * Auto-pause: a restriction on one of the campaign's numbers, or bad signals in its last 100 sends.
+ * Runs every 30s per campaign. Returns true if it paused the campaign.
+ */
+function guard(c, byId, now) {
+  for (const sid of parseIds(c.session_ids)) {
+    const s = byId.get(sid);
+    if (!s?.restriction) { restrictedSeen.delete(sid); continue; }
+    if (restrictedSeen.has(sid)) continue;
+    // every campaign on this number is paused once per restriction; resuming afterwards is the owner's call
+    restrictedSeen.add(sid);
+    const why = `WhatsApp restricted ${s.name ?? sid}${typeof s.restriction === 'string' ? ` (${s.restriction})` : ''}. That is the last warning before a ban, so check the message and the list before resuming`;
+    for (const other of db.prepare("SELECT id, session_ids FROM campaigns WHERE status = 'running'").all()) {
+      if (parseIds(other.session_ids).includes(sid)) autoPause(other.id, why);
+    }
+    return true;
+  }
+  if (now - (lastGuard.get(c.id) ?? 0) < GUARD_EVERY_MS) return false;
+  lastGuard.set(c.id, now);
+  const w = db.prepare(`SELECT COUNT(*) AS attempts, COALESCE(SUM(status = 'sent'), 0) AS sent, COALESCE(SUM(status = 'invalid'), 0) AS invalid,
+      COALESCE(SUM(status = 'sent' AND ack_failed = 1), 0) AS ackFailed,
+      COALESCE(SUM(status = 'sent' AND EXISTS (SELECT 1 FROM optouts o WHERE o.phone = x.phone AND o.created_at >= x.sent_at)), 0) AS optedOut
+    FROM (SELECT phone, status, sent_at, ack_failed FROM recipients WHERE campaign_id = ? AND done_at IS NOT NULL AND done_at >= ?
+      AND status IN ('sent', 'invalid', 'failed') ORDER BY done_at DESC LIMIT 100) x`).get(c.id, c.guard_since ?? '');
+  const reason = guardReason(w, config.guard);
+  return reason ? autoPause(c.id, reason) : false;
 }
 
 function bench(sid, campaignId, why) {
@@ -303,6 +370,13 @@ async function processOne(c, rec, sid) {
   try {
     if (db.prepare('SELECT 1 FROM optouts WHERE phone = ?').get(rec.phone)) {
       setRecipient(rec.id, 'opted_out', null);
+      gap = null;
+      return;
+    }
+    // another campaign may have reached them since this one started
+    const hit = recentlyMessaged(rec.phone, c.id, c.skip_recent_days);
+    if (hit) {
+      setRecipient(rec.id, 'skipped', recentNote(hit));
       gap = null;
       return;
     }
@@ -368,8 +442,10 @@ async function processOne(c, rec, sid) {
     }
 
     tx(() => {
-      db.prepare("UPDATE recipients SET status = 'sent', message_id = ?, sent_at = ?, error = NULL, text = ? WHERE id = ?")
-        .run(res?.messageId ?? res?.id ?? null, new Date().toISOString(), text, rec.id);
+      const mid = res?.messageId ?? res?.id ?? null;
+      const at = new Date().toISOString();
+      db.prepare("UPDATE recipients SET status = 'sent', message_id = ?, msg_key = ?, sent_at = ?, done_at = ?, error = NULL, text = ? WHERE id = ?")
+        .run(typeof mid === 'string' ? mid : mid?._serialized ?? null, msgKey(mid), at, at, text, rec.id);
       countSend(sid);
     });
     r.fails = 0;
@@ -398,8 +474,12 @@ export const UNKNOWN_OUTCOME = 'Outcome unknown: it may have been delivered. Che
 
 /** Count one message toward a sender's daily limit. Call inside tx. */
 export function countSend(sid) {
+  const day = localNow().day;
   db.prepare(`INSERT INTO session_daily (session_id, day, count) VALUES (?, ?, 1)
-    ON CONFLICT(session_id, day) DO UPDATE SET count = count + 1`).run(sid, localNow().day);
+    ON CONFLICT(session_id, day) DO UPDATE SET count = count + 1`).run(sid, day);
+  // the first real send starts the number's warm-up (checks don't count)
+  if (!sid.startsWith('check:')) db.prepare(`INSERT INTO senders (session_id, first_day) VALUES (?, ?)
+    ON CONFLICT(session_id) DO UPDATE SET first_day = COALESCE(first_day, excluded.first_day)`).run(sid, day);
 }
 
 /** Applies the error matrix; returns the session gap in ms. */

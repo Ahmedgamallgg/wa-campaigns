@@ -55,6 +55,8 @@ async function handle(req, res) {
     if (b.rate429 !== undefined) cfg.rate429 = Number(b.rate429) || 0;
     if (b.failSession !== undefined) cfg.failSession = b.failSession || null;
     if (b.delayMs !== undefined) cfg.delayMs = Number(b.delayMs) || 0;
+    // { "restrict": { "s1": "reachout_timelock" } } restricts a number; null lifts it
+    for (const [sid, kind] of Object.entries(b.restrict || {})) { const ses = sessions.find((x) => x.id === sid); if (ses) ses.restriction = kind || null; }
     return send(res, 200, cfg);
   }
 

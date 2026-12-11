@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS replies (
 CREATE INDEX IF NOT EXISTS replies_status ON replies(status, id);
 -- app settings saved from the UI (Settings → AI); they win over environment variables
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- one row per sending number: when it first sent (starts the warm-up ramp) and whether the owner skipped the ramp
+CREATE TABLE IF NOT EXISTS senders (
+  session_id TEXT PRIMARY KEY, first_day TEXT, warmup_off INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   campaign_id INTEGER, level TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL,
@@ -100,11 +104,29 @@ for (const [table, col, def] of [
   ['replies', 'direction', "TEXT NOT NULL DEFAULT 'in'"],
   ['replies', 'session_id', 'TEXT'],
   ['replies', 'handled', 'INTEGER NOT NULL DEFAULT 0'],
+  // safety pack: skip people another campaign messaged in the last N days who never replied (0 = off)
+  ['campaigns', 'skip_recent_days', 'INTEGER NOT NULL DEFAULT 7'],
+  // why Sadaa paused the campaign by itself; the auto-pause rules only look at sends after guard_since
+  ['campaigns', 'pause_reason', 'TEXT'],
+  ['campaigns', 'guard_since', 'TEXT'],
+  // when the worker finished with a recipient (sent, invalid, failed), for the auto-pause window
+  ['recipients', 'done_at', 'TEXT'],
+  // delivery ticks from message.ack: msg_key matches the ack to the send
+  ['recipients', 'msg_key', 'TEXT'],
+  ['recipients', 'delivered_at', 'TEXT'],
+  ['recipients', 'read_at', 'TEXT'],
+  ['recipients', 'ack_failed', 'INTEGER NOT NULL DEFAULT 0'],
 ]) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
 
-db.exec('CREATE INDEX IF NOT EXISTS replies_phone ON replies(phone, id)');
+db.exec(`CREATE INDEX IF NOT EXISTS replies_phone ON replies(phone, id);
+CREATE INDEX IF NOT EXISTS idx_recipients_phone ON recipients(phone, status, sent_at);
+CREATE INDEX IF NOT EXISTS idx_recipients_msg ON recipients(msg_key);
+CREATE INDEX IF NOT EXISTS idx_recipients_done ON recipients(campaign_id, done_at);`);
+// numbers that sent before the senders table existed keep their real first day, so they don't restart the warm-up
+db.exec(`INSERT OR IGNORE INTO senders (session_id, first_day) SELECT session_id, substr(MIN(sent_at), 1, 10) FROM recipients
+  WHERE sent_at IS NOT NULL AND session_id IS NOT NULL GROUP BY session_id`);
 
 /** A WhatsApp check younger than this is trusted instead of checking again. */
 export const CHECK_FRESH_MS = 7 * 24 * 3600 * 1000;

@@ -184,18 +184,18 @@ reverse proxy in front, or enable the commented Traefik labels. Do not expose th
 ## STOP replies (opt-out webhook)
 
 Set `WEBHOOK_TOKEN` to a long random value, then register this URL in OpenWA for each sending session
-with event `message.received`:
+with events `message.received`, `message.ack` and `message.failed` (the last two give the Delivered and Read counts):
 
 ```
 https://<host>/webhook/openwa/<WEBHOOK_TOKEN>
 ```
 
-Set `PUBLIC_URL` too (e.g. `https://sadaa.example.com`, or `http://wa-campaigns:3000` on the Docker network) and Sadaa registers it by itself for every number you add from the Numbers page. For numbers added before that, or in OpenWA directly, use the OpenWA dashboard or the API:
+Set `PUBLIC_URL` too (e.g. `https://sadaa.example.com`, or `http://wa-campaigns:3000` on the Docker network) and Sadaa registers it by itself for every number you add from the Numbers page. For numbers added before that, or in OpenWA directly, use the OpenWA dashboard or the API. Numbers added before delivery ticks existed only have `message.received`; add the two ack events to their webhook in the OpenWA dashboard:
 
 ```sh
 curl -X POST "$OPENWA_URL/api/sessions/<sessionId>/webhooks" \
   -H "X-API-Key: $OPENWA_API_KEY" -H 'Content-Type: application/json' \
-  -d '{"url":"https://<host>/webhook/openwa/<WEBHOOK_TOKEN>","events":["message.received"]}'
+  -d '{"url":"https://<host>/webhook/openwa/<WEBHOOK_TOKEN>","events":["message.received","message.ack","message.failed"]}'
 ```
 
 If OpenWA reaches the app over the Docker network, `http://wa-campaigns:3000/webhook/openwa/<token>` also works.
@@ -216,7 +216,16 @@ Don't copy `app.db` alone while the app is running: WAL mode keeps recent writes
 The main risk is numbers getting banned. Defaults lean cautious:
 
 - At least 5 s between sends per session; default random delay 25-60 s.
-- Daily cap per number (default 150), shared across campaigns. Use 20-30/day for new numbers in their first week.
+- Daily cap per number (default 150), shared across campaigns.
+- **Warm-up.** A number's first send starts a 14-day ramp: 20 a day on days 1-3, then 30, 50, 80 and 120, then the
+  campaign's own limit. The Numbers page shows the day. "Skip warm-up" is there for numbers that already send a lot.
+- **Auto-pause.** Every 30 s Sadaa looks at a running campaign's last 100 sends (once at least 50 are in) and pauses it
+  if more than 2% of the people messaged opted out, more than 20% are not on WhatsApp, or more than 10% failed to
+  deliver. A restriction on any of its numbers pauses it too. The campaign page says why; Resume starts a fresh window.
+  Thresholds: `AUTOPAUSE_MIN_SENDS`, `AUTOPAUSE_OPTOUT_PCT`, `AUTOPAUSE_INVALID_PCT`, `AUTOPAUSE_ACKFAIL_PCT`.
+  These are Sadaa's own heuristics, not numbers from WhatsApp.
+- **Frequency cap.** People another campaign messaged in the last 7 days who haven't replied are skipped, at Start
+  and again at send time. Change it per campaign under Sending → "Skip people messaged in the last" (0 turns it off).
 - Rest break every 40 messages for 10 minutes. Use spintax so messages differ.
 - Number check is on by default, so invalid numbers are skipped instead of sent to.
 - Add "Reply STOP to unsubscribe" and register the webhook.
@@ -229,7 +238,9 @@ The main risk is numbers getting banned. Defaults lean cautious:
 - Run a single replica. Pacing and benching state is in memory, so two instances would double the send rate.
 - The STOP webhook parser is defensive but was written without a captured OpenWA delivery. Confirm
   the `message.received` payload shape against a real delivery before relying on automatic opt-outs.
-- Delivery/read receipts and multiple admins are not included.
+- Delivered and Read counts follow whatsapp-web.js ack names and were written without a captured OpenWA
+  `message.ack`. They only show once an ack arrives; check one real delivery before trusting them.
+- Multiple admins are not included.
 
 ## License
 

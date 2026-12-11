@@ -27,6 +27,13 @@ export const config = {
   maxUploadMb: int(env.MAX_UPLOAD_MB, 64),
   dataDir: env.DATA_DIR || './data',
   workerTickMs: int(env.WORKER_TICK_MS, 1000),
+  // auto-pause: rules judge the last 100 sends once at least `min` are in; percentages are Sadaa's heuristics
+  guard: {
+    min: int(env.AUTOPAUSE_MIN_SENDS, 50),
+    optoutPct: int(env.AUTOPAUSE_OPTOUT_PCT, 2),
+    invalidPct: int(env.AUTOPAUSE_INVALID_PCT, 20),
+    ackFailPct: int(env.AUTOPAUSE_ACKFAIL_PCT, 10),
+  },
 };
 
 export function configWarnings() {
