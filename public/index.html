@@ -313,6 +313,9 @@
   main.full { padding: 0; max-width: none; gap: 0; height: 100vh; }
   main.full > .banner, main.full > .alert { margin: 16px 24px 0; }
   .inbox { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr) 300px; grid-template-areas: "list thread ctx"; }
+  .inbox.no-ctx { grid-template-columns: 340px minmax(0, 1fr) 0; }
+  .ctx-toggle { color: var(--ink2); gap: 6px; padding-inline: 10px; }
+  .ctx-toggle.on { background: var(--raised); color: var(--ink); }
   .ib-list { grid-area: list; background: var(--card); border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .ib-head { min-height: 72px; display: flex; align-items: center; gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--card); }
   .ib-tools { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid var(--line); }
@@ -327,6 +330,8 @@
   .convs .who { font-weight: 500; overflow-wrap: anywhere; } .convs .needs .who { font-weight: 600; }
   .convs .snip { font-family: var(--arabic); color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: start; }
   .convs .needs .snip { color: var(--ink); }
+  .tag-x { border: 0; background: none; padding: 0 0 0 4px; margin: 0; min-height: 0; height: auto; font-size: 14px; line-height: 1; color: inherit; cursor: pointer; }
+  .tag-x:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
   .tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; background: var(--raised); color: var(--ink2); white-space: nowrap; }
   .thread { grid-area: thread; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   .th-head { min-height: 72px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
@@ -337,17 +342,61 @@
   .bubble .from { font: 500 12px/1.4 var(--sans); color: var(--bubble-meta); padding: 2px 2px 4px; }
   .sorted { align-self: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--bubble-meta); margin: -2px 0 6px; max-width: 86%; }
   .reply-box { border-top: 1px solid var(--line); background: var(--card); padding: 16px 24px; display: flex; flex-direction: column; gap: 8px; }
-  .reply-box textarea { min-height: 72px; font: 16px/1.6 var(--arabic); }
-  .ctx { grid-area: ctx; background: var(--card); border-inline-start: 1px solid var(--line); overflow-y: auto; padding: 24px 20px; display: flex; flex-direction: column; gap: 20px; }
+  .reply-box { gap: 6px; }
+  .composer { border: 1px solid var(--field); border-radius: 12px; background: var(--field-bg); transition: border-color .15s, box-shadow .15s; }
+  .composer:hover { border-color: var(--muted); }
+  .composer:has(textarea:focus) { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+  .composer textarea { display: block; border: 0; background: none; box-shadow: none; outline: none; resize: none; min-height: 76px; max-height: 40vh; field-sizing: content; padding: 12px 14px 4px; font: 16px/1.6 var(--arabic); }
+  .composer textarea:disabled { background: none; }
+  .c-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; }
+  .c-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .c-bar button, .c-split select { min-height: 36px; font-size: 13px; }
+  .c-bar svg { flex: none; }
+  .c-btn { padding: 0 10px; gap: 6px; border-color: transparent; background: none; color: var(--ink2); }
+  .c-btn:hover:not(:disabled) { background: var(--raised); border-color: transparent; }
+  .c-split { display: inline-flex; border: 1px solid var(--field); border-radius: 999px; background: var(--raised); }
+  .c-split:hover { border-color: var(--muted); }
+  .c-split button { border: 0; border-radius: 999px 0 0 999px; background: none; padding: 0 10px 0 12px; gap: 6px; }
+  .c-split select { width: auto; border: 0; border-inline-start: 1px solid var(--field); border-radius: 0 999px 999px 0; background-color: transparent; padding-inline: 10px 28px; color: var(--ink2); cursor: pointer; }
+  [dir="rtl"] .c-split button { border-radius: 0 999px 999px 0; padding: 0 12px 0 10px; }
+  [dir="rtl"] .c-split select { border-radius: 999px 0 0 999px; }
+  .c-split :focus-visible { outline-offset: -2px; }
+  .c-send { margin-inline-start: auto; gap: 8px; padding: 0 14px; border-radius: 999px; }
+  .c-meta { margin: 0; color: var(--muted); padding-inline: 4px; }
+  .c-meta.ai { color: var(--ink2); }
+  .ctx { grid-area: ctx; background: var(--card); border-inline-start: 1px solid var(--line); overflow-y: auto; padding: 0; display: flex; flex-direction: column; }
+  .ctx-who { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 28px 20px 20px; }
+  .ctx-who strong { display: block; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .ctx-who p { margin: 2px 0 4px; font-size: 13px; color: var(--muted); }
+  .av.lg { width: 56px; height: 56px; font-size: 18px; margin-bottom: 4px; }
+  .ctx-sec { border-top: 1px solid var(--line); padding: 16px 20px; display: grid; gap: 10px; }
+  .ctx-sec h3 { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .ctx-end { margin-top: auto; }
+  .st-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .st-pills button { min-height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; gap: 6px; background: none; color: var(--ink2); }
+  .st-pills i { width: 6px; height: 6px; border-radius: 50%; background: var(--gray-dot); }
+  .st-pills .on { border-color: transparent; font-weight: 600; } .st-pills .on.c-ok i { background: var(--ok-dot); } .st-pills .on.c-info i { background: var(--info-dot); } .st-pills .on.c-warn i { background: var(--warn-bar); }
+  .st-pills .on:not([class*="c-"]) { background: var(--gray-soft); color: var(--ink); }
+  .tag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .tag-row .tag { height: 28px; font-size: 13px; border-radius: 999px; padding: 0 6px 0 10px; }
+  [dir="rtl"] .tag-row .tag { padding: 0 10px 0 6px; }
+  .tag-row .tag-x { width: 20px; height: 20px; display: inline-grid; place-items: center; padding: 0; border-radius: 50%; }
+  .tag-row .tag-x:hover { background: var(--line); }
+  .tag-add { width: 116px; min-height: 28px; height: 28px; border: 1px dashed var(--field); border-radius: 999px; background: none; font-size: 13px; padding: 0 12px; }
+  .tag-add:focus { width: 170px; border-style: solid; }
+  .ctx-stop { padding: 0 8px; margin-inline-start: -8px; min-height: 36px; }
   .ctx dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 13px; }
   .ctx dt { color: var(--muted); } .ctx dd { margin: 0; overflow-wrap: anywhere; }
   .av { width: 40px; height: 40px; border-radius: 50%; background: var(--raised); color: var(--ink2); display: grid; place-items: center; font-weight: 500; flex: none; }
   .ib-empty { margin: auto; text-align: center; max-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 24px; }
   .back { display: none; }
   @media (max-width: 1199px) {
-    .inbox { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "list thread" "list ctx"; }
-    .ctx { border-inline-start: 0; border-top: 1px solid var(--line); max-height: 25vh; padding: 16px 24px; flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 12px 32px; }
-    .ctx dl { flex: 1 1 260px; }
+    .inbox, .inbox.no-ctx { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "list thread" "list ctx"; }
+    .ctx { border-inline-start: 0; border-top: 1px solid var(--line); max-height: 25vh; flex-direction: row; flex-wrap: wrap; align-items: stretch; }
+    .ctx-who { grid-template-columns: auto minmax(0, 1fr); justify-items: start; text-align: start; align-content: start; padding: 16px 20px; flex: 1 1 220px; }
+    .ctx-who .av.lg { grid-row: span 3; width: 44px; height: 44px; font-size: 15px; margin: 0; }
+    .ctx-sec { flex: 1 1 220px; border-top: 0; border-inline-start: 1px solid var(--line); align-content: start; }
+    .ctx-end { margin-top: 0; }
   }
   /* login: the form, and beside it a conversation the way Sadaa shows it */
   .login { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -420,7 +469,8 @@
     .inbox { display: block; }
     .inbox.open .ib-list, .inbox:not(.open) .thread, .inbox:not(.open) .ctx { display: none; }
     .thread { height: calc(100dvh - 56px); }
-    .ctx { max-height: none; flex-direction: column; padding: 24px 16px; }
+    .ctx { max-height: none; flex-direction: column; }
+    .ctx-sec { border-inline-start: 0; border-top: 1px solid var(--line); padding-inline: 16px; }
     .th-head, .reply-box, .wall { padding-inline: 16px; }
     .back { display: inline-flex; }
     .shell { display: block; }
@@ -462,6 +512,10 @@ const AIP = {
   chatgpt: { title: 'ChatGPT plan', by: 'Sign in with ChatGPT', blurb: 'Use your ChatGPT Plus or Pro plan instead of an API key. Counts toward its limits.', models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-luna'] },
   opencode: { title: 'OpenCode', by: 'OpenCode Console', blurb: 'Open models like Kimi, GLM and DeepSeek with one key. Paid models only.', keyUrl: 'https://opencode.ai/', keyHint: 'oc_sk_…', models: ['kimi-k3', 'glm-5.3', 'deepseek-v4-pro', 'minimax-m3'] },
 };
+const TONES = { friendly: 'Friendly', professional: 'Professional', short: 'Shorter', persuasive: 'Persuasive', apologetic: 'Apologetic' };
+const STAGE_LABEL = { '': 'No stage', interested: 'Interested', ordered: 'Ordered', paid: 'Paid', lost: 'Not interested' };
+const STAGES = ['interested', 'ordered', 'paid', 'lost'];
+const STAGE_CHIP = { interested: 'c-info', ordered: 'c-warn', paid: 'c-ok', lost: '' };
 const MEDIA_LABEL = { image: 'Image', video: 'Video', audio: 'Audio', document: 'Document' };
 const FOOTER_EN = 'Reply STOP to unsubscribe';
 const FOOTER_AR = 'أرسل STOP لإلغاء الاشتراك';
@@ -504,6 +558,8 @@ function app() {
     aiLogin: false, aiPaste: '', aiModels: null, aiModelsFor: '', aiModelsErr: '', aiModelsLoading: false,
     campaigns: null, sessions: [], sessDay: null, qr: null, add: null, sessionsLoaded: false, sessionsError: '', optouts: null, unmapped: [], replies: [], REPLY_LABEL, optText: '', optReason: '',
     inboxNeeds: 0, convs: null, inboxFilter: 'needs', inboxQ: '', convPhone: null, conv: null, replyText: '', sending: false,
+    facts: null, factsSaved: '', tone: localStorage.getItem('sadaa.tone') || 'friendly', ctxOpen: localStorage.getItem('sadaa.ctx') === '1', // closed until the owner opens it TONES, rephrasing: false, undoText: null, drafting: false, draftNote: '', tagDraft: {}, STAGE_LABEL, STAGES, STAGE_CHIP,
+    contactStage: '', contactTag: '', contactTags: [], stageCounts: {}, impStage: '', impTag: '', fu: null, fuSaved: '',
     contacts: null, contactQ: '', contactPage: 1, contactPages: 1, contactTotal: 0, joinPhone: '', join: null, welcome: null, welcomeSaved: '', phoneSid: '', phoneImport: null,
     refreshing: false, previewFor: '', reviewing: false,
     campaign: null, recipients: [], page: 1, pages: 1, filteredTotal: 0, events: [], columns: [],
@@ -691,7 +747,7 @@ function app() {
       const h = location.hash.slice(1) || '/today';
       const m = h.match(/^\/campaign\/(\d+)/);
       const ib = h.match(/^\/inbox(?:\/(\d+))?/);
-      if (ib && ib[1] !== this.convPhone) Object.assign(this, { convPhone: ib[1] ?? null, conv: null, replyText: '' });
+      if (ib && ib[1] !== this.convPhone) Object.assign(this, { convPhone: ib[1] ?? null, conv: null, replyText: '', draftNote: '', undoText: null });
       const view = m ? 'campaign' : ib ? 'inbox' : h.startsWith('/campaigns') ? 'campaigns' : (h.startsWith('/numbers') || h.startsWith('/sessions')) ? 'sessions' : h.startsWith('/optouts') ? 'optouts' : h.startsWith('/settings') ? 'ai' : h.startsWith('/contacts') ? 'contacts' : 'today';
       Object.assign(this, { view, loadError: '', navOpen: false, menuOpen: false });
       if (view === 'campaign') {
@@ -714,7 +770,7 @@ function app() {
         else if (this.view === 'optouts') jobs.push(this.api('GET', '/api/optouts').then((r) => { this.optouts = r.optouts; this.unmapped = r.unmapped || []; this.replies = r.replies || []; }));
         else if (this.view === 'contacts') jobs.push(this.loadContacts(), this.loadWelcome());
         else if (this.view === 'inbox') jobs.push(this.loadInbox());
-        else if (this.view === 'ai') jobs.push(this.loadAi());
+        else if (this.view === 'ai') jobs.push(this.loadAi(), this.loadFacts());
         await Promise.all(jobs);
         this.loadError = '';
       } catch (e) {
@@ -772,6 +828,19 @@ function app() {
       Object.assign(this, { recipients: r.recipients, page: r.page, pages: r.pages || 1, filteredTotal: r.filteredTotal, events: r.events, columns: r.columns });
       this.campaign = r.campaign;
       if (!this.form || !this.dirty || statusChanged) this.fillForm(r.campaign);
+      const fu = JSON.stringify(this.fuOf(r.campaign));
+      if (!this.fu || JSON.stringify(this.fu) === this.fuSaved || this.fu.id !== r.campaign.id) { this.fu = JSON.parse(fu); this.fuSaved = fu; }
+    },
+    fuOf(c) { return { id: c.id, on: !!c.followup_on, text: c.followup_text || '', days: c.followup_days || 3, if_read: !!c.followup_if_read }; },
+    async saveFollowup() {
+      const { id, ...body } = this.fu;
+      const r = await this.act(() => this.api('PUT', `/api/campaigns/${this.id}/followup`, body), body.on ? 'Follow-up on' : 'Follow-up saved');
+      if (r) { this.campaign = r.campaign; this.fu = this.fuOf(r.campaign); this.fuSaved = JSON.stringify(this.fu); }
+    },
+    fuLine(c) {
+      const f = c.stats.followup;
+      if (!f) return '';
+      return [`${num(f.sent)} sent`, f.waiting && `${num(f.waiting)} waiting`, f.skipped && `${num(f.skipped)} skipped (replied, opted out or ordered)`, f.failed && `${num(f.failed)} failed`].filter(Boolean).join(' · ');
     },
     fillForm(c) {
       this.form = {
@@ -981,8 +1050,13 @@ function app() {
       this.importSrc = { text: this.pasteText };
       await this.previewImport();
     },
+    async importContacts() {
+      this.importSrc = { contacts: { stage: this.impStage, tag: this.impTag } };
+      await this.previewImport();
+    },
     importBody() {
-      const { file, text } = this.importSrc;
+      const { file, text, contacts } = this.importSrc;
+      if (contacts) return { contacts, country: this.importCountry };
       if (text !== undefined) return { text, country: this.importCountry };
       const fd = new FormData();
       if (this.importCountry) fd.append('country', this.importCountry);
@@ -999,6 +1073,7 @@ function app() {
       if (!r) return;
       if (this.importSrc.text !== undefined) this.pasteText = '';
       Object.assign(this, { importResult: r, importSrc: null, previewFor: '' });
+      if (!this.contactTags.length) this.loadContacts().catch(() => {});
       await this.loadCampaign().catch(() => {});
     },
     cancelImport() { Object.assign(this, { importResult: null, importSrc: null }); },
@@ -1279,12 +1354,68 @@ function app() {
       if (m.opted_out) return `AI: ${m.reason}. Added to opt-outs`;
       return m.reason ? `AI: ${m.reason}` : '';
     },
+    // {{name}} and other contact fields, as the campaign editor fills them; spintax isn't used in replies
+    fillFor(text, c) {
+      const v = Object.fromEntries(Object.entries({ ...c.vars, name: c.name || c.vars?.name || '' }).map(([k, x]) => [k.toLowerCase(), x]));
+      return text.replace(/\{\{\s*([^{}|]+?)\s*(?:\|([^{}]*))?\}\}/g, (_, k, fb) => { const x = v[k.toLowerCase()]; return x != null && String(x).trim() !== '' ? String(x) : (fb ?? ''); });
+    },
+    async rephraseReply() {
+      const text = this.replyText;
+      if (!text.trim()) return;
+      localStorage.setItem('sadaa.tone', this.tone);
+      this.rephrasing = true; this.draftNote = '';
+      try {
+        const r = await this.api('POST', '/api/rephrase', { text, tone: this.tone });
+        if (this.replyText !== text) return; // the owner kept typing; don't throw their words away
+        this.undoText = text;
+        this.replyText = this.fillFor(r.text, this.conv);
+        this.draftNote = 'Rephrased by AI. Check it, then send';
+        this.$nextTick(() => document.getElementById('ib-reply')?.focus());
+      } catch (e) { this.toast(e.message, 'error'); } finally { this.rephrasing = false; }
+    },
+    undoRephrase() {
+      this.replyText = this.undoText; this.undoText = null; this.draftNote = '';
+      this.$nextTick(() => document.getElementById('ib-reply')?.focus());
+    },
+    async draftWithAi() {
+      if (this.replyText.trim() && !confirm('Replace what you wrote with an AI draft?')) return;
+      this.drafting = true; this.draftNote = '';
+      try {
+        const r = await this.api('POST', `/api/inbox/${this.conv.phone}/draft`);
+        this.undoText = this.replyText.trim() ? this.replyText : null;
+        this.replyText = this.fillFor(r.reply, this.conv);
+        this.draftNote = r.needs_person ? `Check this one yourself before sending. ${r.note}`.trim() : r.note ? `AI: ${r.note}` : 'AI draft. Read it, change what you need, then send';
+        this.$nextTick(() => document.getElementById('ib-reply')?.focus());
+      } catch (e) { this.toast(e.message, 'error'); } finally { this.drafting = false; }
+    },
+    async loadFacts() {
+      const r = await this.api('GET', '/api/business-facts');
+      if (this.facts === null || this.facts === this.factsSaved) this.facts = r.facts; // never overwrite what the owner is typing
+      this.factsSaved = r.facts;
+    },
+    async saveFacts() {
+      const r = await this.act(() => this.api('PUT', '/api/business-facts', { facts: this.facts }), 'Business info saved');
+      if (r) { this.facts = r.facts; this.factsSaved = r.facts; }
+    },
+    // stage and tags: k is the conversation or a contacts row; the server answers with the saved values
+    async setContact(k, patch) {
+      const r = await this.act(() => this.api('PUT', `/api/contacts/${k.phone}`, patch));
+      if (r) Object.assign(k, { stage: r.contact.stage, tags: r.contact.tags });
+      return r;
+    },
+    async addTag(k) {
+      const t = (this.tagDraft[k.phone] || '').trim();
+      if (!t) return;
+      if ((k.tags || []).some((x) => x.toLowerCase() === t.toLowerCase())) { this.tagDraft[k.phone] = ''; return; }
+      if (await this.setContact(k, { tags: [...(k.tags || []), t] })) this.tagDraft[k.phone] = '';
+    },
+    removeTag(k, t) { this.setContact(k, { tags: (k.tags || []).filter((x) => x !== t) }); },
     async sendReply() {
       if (!this.replyText.trim() || this.sending) return;
       this.sending = true;
       try {
         const r = await this.act(() => this.api('POST', `/api/inbox/${this.conv.phone}/send`, { text: this.replyText }), 'Reply sent');
-        if (r) { this.replyText = ''; this.setConv(r.conversation); this.refresh(true); }
+        if (r) { this.replyText = ''; this.draftNote = ''; this.undoText = null; this.setConv(r.conversation); this.refresh(true); }
       } finally { this.sending = false; }
     },
     async convAction(action) {
@@ -1340,9 +1471,9 @@ function app() {
       return min < 60 ? `about ${min || 1} min` : `about ${Math.round(min / 60 * 10) / 10} hours`;
     },
     async loadContacts() {
-      const q = new URLSearchParams({ q: this.contactQ.trim(), page: this.contactPage });
+      const q = new URLSearchParams({ q: this.contactQ.trim(), page: this.contactPage, stage: this.contactStage, tag: this.contactTag });
       const r = await this.api('GET', `/api/contacts?${q}`);
-      Object.assign(this, { contacts: r.contacts, contactTotal: r.total, contactPages: r.pages, contactPage: r.page });
+      Object.assign(this, { contacts: r.contacts, contactTotal: r.total, contactPages: r.pages, contactPage: r.page, contactTags: r.tags, stageCounts: r.stages });
     },
     searchContacts() { this.contactPage = 1; this.act(() => this.loadContacts()); },
     async makeJoinLink() {
@@ -1573,7 +1704,7 @@ function app() {
     <p class="alert" aria-live="polite" :hidden="!(loadError)" x-text="'Could not refresh: ' + loadError"></p>
 
     <!-- Inbox -->
-    <section class="inbox" :class="convPhone && 'open'" :hidden="!(view === 'inbox')" aria-label="Inbox">
+    <section class="inbox" :class="{ open: !!convPhone, 'no-ctx': !ctxOpen }" :hidden="!(view === 'inbox')" aria-label="Inbox">
       <div class="ib-list">
         <div class="ib-head"><h1 style="font-size:28px">Inbox</h1><span class="muted small push" x-text="inboxCounts.needs ? `${num(inboxCounts.needs)} need a reply` : ''"></span></div>
         <div class="ib-tools">
@@ -1607,13 +1738,19 @@ function app() {
             <div class="th-head">
               <a class="back btn sm" href="#/inbox" aria-label="Back to all conversations">←</a>
               <div style="min-width:0"><h2 dir="auto" x-text="convName(conv)"></h2><p class="xs muted mono" x-text="phone(conv.phone)" :hidden="!conv.name"></p></div>
-              <button type="button" class="sm push" @click="convAction('done')" :disabled="busy" :hidden="!(convs?.find((c) => c.phone === conv.phone)?.needs)">Mark done</button>
+              <div class="row push" style="gap:8px">
+                <button type="button" class="sm" @click="convAction('done')" :disabled="busy" :hidden="!(convs?.find((c) => c.phone === conv.phone)?.needs)">Mark done</button>
+                <button type="button" class="sm ctx-toggle" :class="ctxOpen && 'on'" @click="ctxOpen = !ctxOpen; localStorage.setItem('sadaa.ctx', ctxOpen ? '1' : '0')" :aria-pressed="ctxOpen" aria-controls="ib-ctx" :title="ctxOpen ? 'Hide customer details' : 'Show customer details'">
+                  <svg class="flip-rtl" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+                  <span>Details</span>
+                </button>
+              </div>
             </div>
             <div class="wall" x-ref="wall" role="log" aria-label="Conversation">
               <template x-for="(m, i) in conv.messages" :key="i">
                 <div style="display:contents">
                   <div class="bubble" :class="m.kind === 'in' && 'in'">
-                    <div class="from" :hidden="m.kind === 'in'" x-text="m.kind === 'campaign' ? `${m.campaign}, from ${sessName(m.session_id)}` : `You replied from ${sessName(m.session_id)}`"></div>
+                    <div class="from" :hidden="m.kind === 'in'" x-text="m.kind === 'campaign' ? (m.followup ? `Follow-up · ${m.campaign}, from ${sessName(m.session_id)}` : `${m.campaign}, from ${sessName(m.session_id)}`) : `You replied from ${sessName(m.session_id)}`"></div>
                     <div class="media" :hidden="!m.media">Attachment</div>
                     <div class="text" dir="auto" x-text="m.text"></div>
                     <div class="time"><span x-text="(m.kind === 'campaign' && !m.exact ? 'as written · ' : '') + when(m.at) + (when(m.at).includes(':') ? '' : ' ' + hm(m.at))"></span></div>
@@ -1625,37 +1762,96 @@ function app() {
               </template>
             </div>
             <form class="reply-box" @submit.prevent="sendReply">
-              <label for="ib-reply" x-text="`Reply to ${convName(conv)}`"></label>
+              <label for="ib-reply" class="sr-only" x-text="`Reply to ${convName(conv)}`"></label>
               <p class="alert warn" :hidden="!conv.optout">This number opted out, so Sadaa won't message it. If they asked to hear from you again, remove it on the Opt-outs page first.</p>
-              <textarea id="ib-reply" dir="auto" x-model="replyText" :disabled="!!conv.optout || !conv.session_id || sending" @keydown.enter="if ($event.metaKey || $event.ctrlKey) sendReply()" aria-describedby="ib-from"></textarea>
-              <div class="row">
-                <p id="ib-from" class="xs muted" style="flex:1 1 200px" x-text="conv.session_id ? `Replies go from ${sessName(conv.session_id)}, the number that sent them the campaign` : 'No campaign reached this number, so there is no number to reply from'"></p>
-                <button class="primary" type="submit" :disabled="!replyText.trim() || sending || !!conv.optout || !conv.session_id" x-text="sending ? 'Sending…' : 'Send'"></button>
+              <div class="composer">
+                <textarea id="ib-reply" dir="auto" rows="3" x-model="replyText" @input="undoText = null" :placeholder="tr(`Reply to ${convName(conv)}`)" :disabled="!!conv.optout || !conv.session_id || sending" @keydown.enter="if ($event.metaKey || $event.ctrlKey) sendReply()" aria-describedby="ib-from"></textarea>
+                <div class="c-bar">
+                  <div class="c-ai" :hidden="!!conv.optout || !conv.session_id">
+                    <div class="c-split">
+                      <button type="button" @click="rephraseReply()" :disabled="!replyText.trim() || rephrasing || drafting || sending" :aria-busy="rephrasing" title="AI rewrites what you typed in this tone">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
+                        <span x-text="rephrasing ? 'Rephrasing…' : 'Rephrase'"></span>
+                      </button>
+                      <select aria-label="Tone" x-model="tone" :disabled="rephrasing || sending">
+                        <template x-for="(label, k) in TONES" :key="k"><option :value="k" x-text="label" :selected="k === tone"></option></template>
+                      </select>
+                    </div>
+                    <button type="button" class="c-btn" @click="draftWithAi()" :disabled="drafting || rephrasing || sending" :aria-busy="drafting" title="AI writes a reply from your business info in Settings → AI">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+                      <span x-text="drafting ? 'Drafting…' : 'Draft with AI'"></span>
+                    </button>
+                    <button type="button" class="c-btn" @click="undoRephrase()" :hidden="undoText === null">
+                      <svg class="flip-rtl" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+                      <span>Undo</span>
+                    </button>
+                  </div>
+                  <button class="primary c-send" type="submit" :disabled="!replyText.trim() || sending || !!conv.optout || !conv.session_id">
+                    <span x-text="sending ? 'Sending…' : 'Send'"></span>
+                    <svg class="flip-rtl" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.7 3.3 21 12 3.7 20.7 6 12z"/><path d="M6 12h15"/></svg>
+                  </button>
+                </div>
               </div>
+              <p class="c-meta xs" role="status" :class="{ ai: !!draftNote }" dir="auto" x-text="draftNote" :hidden="!draftNote"></p>
+              <p id="ib-from" class="c-meta xs" x-text="conv.session_id ? `Replies go from ${sessName(conv.session_id)}, the number that sent them the campaign · Ctrl+Enter sends` : 'No campaign reached this number, so there is no number to reply from'"></p>
             </form>
           </div>
         </template>
       </div>
 
-      <aside class="ctx" :hidden="!conv" aria-label="Contact details">
+      <aside class="ctx" id="ib-ctx" :hidden="!conv || !ctxOpen" aria-label="Contact details">
         <template x-if="conv">
           <div style="display:contents">
-            <div class="row" style="flex-wrap:nowrap;gap:12px"><span class="av" aria-hidden="true" x-text="initials(conv)"></span>
-              <div style="min-width:0"><strong dir="auto" style="font-weight:500" x-text="convName(conv)"></strong><p class="xs muted mono" x-text="phone(conv.phone)" :hidden="!conv.name"></p></div></div>
-            <dl>
-              <dt>Consent</dt><dd dir="auto" x-text="conv.consent || 'Not recorded'"></dd>
-              <template x-for="m in conv.messages.filter((x) => x.kind === 'campaign').slice(-1)">
-                <div style="display:contents"><dt>Campaign</dt><dd dir="auto" x-text="m.campaign"></dd><dt>Sent</dt><dd x-text="fmt(m.at)"></dd></div>
-              </template>
-              <template x-for="[k, v] in Object.entries(conv.vars).filter(([, v]) => v !== '' && v !== null)" :key="k">
-                <div style="display:contents"><dt dir="auto" x-text="k[0].toUpperCase() + k.slice(1)"></dt><dd dir="auto" x-text="v"></dd></div>
-              </template>
-            </dl>
-            <p class="alert" :hidden="!conv.optout" x-text="conv.optout && `Opted out ${fmtDay(conv.optout.created_at)}: ${conv.optout.reason}`"></p>
-            <div class="field" :hidden="!!conv.optout">
-              <button type="button" class="danger" @click="convAction('optout')" :disabled="busy">Stop messaging this number</button>
-              <p class="xs muted">Adds them to opt-outs, so no campaign reaches this number again</p>
+            <div class="ctx-who">
+              <span class="av lg" aria-hidden="true" x-text="initials(conv)"></span>
+              <div style="min-width:0">
+                <strong dir="auto" x-text="convName(conv)"></strong>
+                <p class="mono" x-text="phone(conv.phone)" :hidden="!conv.name"></p>
+              </div>
+              <span class="chip" :class="STAGE_CHIP[conv.stage]" :hidden="!conv.stage"><i></i><span x-text="STAGE_LABEL[conv.stage]"></span></span>
+              <span class="chip c-bad" :hidden="!conv.optout"><i></i><span>Opted out</span></span>
             </div>
+
+            <section class="ctx-sec" aria-labelledby="ib-stage-l">
+              <h3 id="ib-stage-l">Stage</h3>
+              <div class="st-pills" role="group" aria-labelledby="ib-stage-l">
+                <template x-for="st in STAGES" :key="st">
+                  <button type="button" :class="conv.stage === st && ['on', STAGE_CHIP[st]]" :aria-pressed="conv.stage === st" @click="setContact(conv, { stage: conv.stage === st ? '' : st })" :disabled="busy"><i></i><span x-text="STAGE_LABEL[st]"></span></button>
+                </template>
+              </div>
+            </section>
+
+            <section class="ctx-sec" aria-labelledby="ib-tags-l">
+              <h3 id="ib-tags-l">Tags</h3>
+              <form class="tag-row" @submit.prevent="addTag(conv)">
+                <template x-for="t in conv.tags" :key="t"><span class="tag" dir="auto"><span x-text="t"></span><button type="button" class="tag-x" @click="removeTag(conv, t)" :aria-label="`Remove tag ${t}`">×</button></span></template>
+                <input class="tag-add" dir="auto" list="tag-list" aria-label="New tag" placeholder="+ Add tag" x-model="tagDraft[conv.phone]" maxlength="40" enterkeyhint="done">
+              </form>
+            </section>
+
+            <section class="ctx-sec" aria-labelledby="ib-info-l">
+              <h3 id="ib-info-l">Details</h3>
+              <dl>
+                <dt>Consent</dt><dd dir="auto" x-text="conv.consent || 'Not recorded'"></dd>
+                <template x-for="m in conv.messages.filter((x) => x.kind === 'campaign').slice(-1)">
+                  <div style="display:contents"><dt>Campaign</dt><dd dir="auto" x-text="m.campaign"></dd><dt>Sent</dt><dd x-text="fmt(m.at)"></dd></div>
+                </template>
+                <template x-for="[k, v] in Object.entries(conv.vars).filter(([k, v]) => v !== '' && v !== null && !(k.toLowerCase() === 'name' && v === conv.name))" :key="k">
+                  <div style="display:contents"><dt dir="auto" x-text="k[0].toUpperCase() + k.slice(1)"></dt><dd dir="auto" x-text="v"></dd></div>
+                </template>
+              </dl>
+            </section>
+
+            <section class="ctx-sec ctx-end">
+              <p class="alert" :hidden="!conv.optout" x-text="conv.optout && `Opted out ${fmtDay(conv.optout.created_at)}: ${conv.optout.reason}`"></p>
+              <div :hidden="!!conv.optout">
+                <button type="button" class="ghost danger ctx-stop" @click="convAction('optout')" :disabled="busy" aria-describedby="ib-stop-d">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></svg>
+                  <span>Stop messaging this number</span>
+                </button>
+                <p id="ib-stop-d" class="xs muted">Adds them to opt-outs, so no campaign reaches this number again</p>
+              </div>
+            </section>
           </div>
         </template>
       </aside>
@@ -1985,6 +2181,18 @@ function app() {
               <textarea id="c-paste" dir="auto" x-model="pasteText" style="min-height:100px"></textarea>
               <div><button type="button" @click="importPaste()" :disabled="busy || !pasteText.trim()">Preview</button></div>
             </div>
+            <div class="main-col stack" style="flex:1 1 220px;gap:10px" role="group" aria-labelledby="h-fromc">
+              <span id="h-fromc" style="font-weight:500;font-size:13px">Or from your contacts</span>
+              <select aria-label="Stage" x-model="impStage" x-init="loadContacts().catch(() => {})">
+                <option value="">Any stage</option><option value="none">No stage</option>
+                <template x-for="st in STAGES" :key="st"><option :value="st" x-text="`${tr(STAGE_LABEL[st])} (${num(stageCounts[st] || 0)})`"></option></template>
+              </select>
+              <select aria-label="Tag" x-model="impTag">
+                <option value="">Any tag</option><template x-for="t in contactTags" :key="t.tag"><option :value="t.tag" x-text="`${t.tag} (${num(t.n)})`"></option></template>
+              </select>
+              <div><button type="button" @click="importContacts()" :disabled="busy || (!impStage && !impTag)">Preview</button></div>
+              <p class="xs muted" style="margin:0">For example everyone Interested who hasn't ordered yet. Opted-out people are left out.</p>
+            </div>
           </div>
         </section>
 
@@ -1993,7 +2201,7 @@ function app() {
             <div class="card stack" style="gap:16px">
               <div class="row" style="align-items:baseline">
                 <h2 id="h-imp"><span x-text="importResult.preview ? 'Will add' : 'Added'"></span> <span class="num" x-text="num(importResult.added)"></span> <span x-text="importResult.added === 1 ? 'person' : 'people'"></span></h2>
-                <span class="small muted" x-text="`from ${num(importResult.rows)} rows` + (importResult.file ? ` in ${importResult.file}` : ' pasted')"></span>
+                <span class="small muted" x-text="`from ${num(importResult.rows)} rows` + (importResult.file ? ` in ${importResult.file}` : importSrc?.contacts ? ' in your contacts' : ' pasted')"></span>
                 <button type="button" class="sm push" @click="cancelImport()" x-text="importResult.preview ? 'Cancel' : 'Close'"></button>
               </div>
 
@@ -2163,7 +2371,8 @@ function app() {
       </section>
 
       <div class="split" id="panel-sending" role="tabpanel" aria-labelledby="tab-sending" tabindex="0" :hidden="!(tab === 'sending')">
-        <fieldset class="main-col stack" :disabled="!editable" @input="edited()" @change="edited()">
+        <div class="main-col stack">
+        <fieldset class="stack" :disabled="!editable" @input="edited()" @change="edited()">
           <section class="card" aria-labelledby="h-sess" style="gap:12px">
             <h2 id="h-sess">Send from</h2>
             <p class="alert" :hidden="!(sessionsError)" x-text="'Numbers unavailable: ' + sessionsError"></p>
@@ -2205,6 +2414,25 @@ function app() {
             </div>
           </section>
         </fieldset>
+        <section class="card" aria-labelledby="h-fu" :hidden="!fu || campaign.status === 'cancelled'">
+          <div><h2 id="h-fu">Follow-up</h2><p class="muted">One more message to people who haven't replied, from the same number. It stops for anyone who replies, opts out or is marked Ordered, Paid or Not interested. You can change this while the campaign runs or after it's done.</p></div>
+          <template x-if="fu">
+            <div class="stack" style="gap:12px">
+              <label class="check"><input type="checkbox" x-model="fu.on"> Send a follow-up</label>
+              <div class="field"><label for="fu-text">Follow-up message</label>
+                <textarea id="fu-text" dir="auto" style="min-height:90px" maxlength="20000" x-model="fu.text" placeholder="Hi {{name}}, just checking you saw our offer. It ends Thursday. Reply STOP to stop these messages"></textarea></div>
+              <div class="row" style="gap:16px">
+                <div class="field"><label for="fu-days">Days after the first message</label><input id="fu-days" type="number" min="1" max="30" style="width:90px" x-model.number="fu.days"></div>
+                <label class="check" style="align-self:end"><input type="checkbox" x-model="fu.if_read"> Only people who read the first message</label>
+              </div>
+              <p class="xs muted" style="margin:0" :hidden="!fu.if_read">Needs read ticks from OpenWA (the message.ack webhook event). Without them nobody counts as having read it.</p>
+              <p class="small" style="color:var(--ink2);margin:0" :hidden="!fuLine(campaign)" x-text="'Follow-ups: ' + fuLine(campaign)"></p>
+              <div class="card-foot"><span class="note" :hidden="JSON.stringify(fu) === fuSaved">Unsaved changes</span>
+                <button type="button" class="primary" @click="saveFollowup()" :disabled="busy || JSON.stringify(fu) === fuSaved">Save follow-up</button></div>
+            </div>
+          </template>
+        </section>
+        </div>
 
         <aside class="aside-col est sticky" aria-label="Estimate" aria-live="polite">
           <span class="eyebrow">Estimate</span>
@@ -2330,16 +2558,32 @@ function app() {
             <h2 id="h-clist">People</h2>
             <form class="row push" role="search" @submit.prevent="searchContacts()"><input type="search" aria-label="Search name or number" placeholder="Search" x-model="contactQ" style="width:200px"><button type="submit" class="sm">Search</button></form>
           </div>
+          <div class="row" style="padding:0 16px 12px;gap:8px">
+            <select aria-label="Filter by stage" x-model="contactStage" @change="searchContacts()" style="width:auto">
+              <option value="">Any stage</option><option value="none">No stage</option>
+              <template x-for="st in STAGES" :key="st"><option :value="st" x-text="`${tr(STAGE_LABEL[st])} (${num(stageCounts[st] || 0)})`"></option></template>
+            </select>
+            <select aria-label="Filter by tag" x-model="contactTag" @change="searchContacts()" style="width:auto" :hidden="!contactTags.length && !contactTag">
+              <option value="">Any tag</option><template x-for="t in contactTags" :key="t.tag"><option :value="t.tag" x-text="`${t.tag} (${num(t.n)})`"></option></template>
+            </select>
+          </div>
           <div class="card" style="border:0" :hidden="!(contacts === null)"><div class="skel"></div><div class="skel" style="width:70%"></div></div>
           <div class="empty" :hidden="!(contacts && !contacts.length)"><strong x-text="contactQ ? 'Nobody matches' : 'No contacts yet'"></strong><p class="muted" x-text="contactQ ? 'Try part of the name or number.' : 'Import a list into a campaign, or share your join link.'"></p></div>
           <div class="table-wrap" :hidden="!(contacts?.length)">
             <table>
-              <thead><tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">WhatsApp</th><th scope="col">From</th><th scope="col" class="t-end">Sent</th><th scope="col">Last message</th></tr></thead>
+              <thead><tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">Stage</th><th scope="col">Tags</th><th scope="col">WhatsApp</th><th scope="col">From</th><th scope="col" class="t-end">Sent</th><th scope="col">Last message</th></tr></thead>
               <tbody>
                 <template x-for="k in (contacts || [])" :key="k.phone">
                   <tr>
                     <td><span dir="auto" x-text="k.name || '·'"></span> <span class="chip xs" :hidden="!(k.opted_out)">Opted out</span></td>
                     <td class="num" dir="ltr" style="white-space:nowrap" x-text="phone(k.phone)"></td>
+                    <td><select class="sm" :aria-label="`Stage for ${k.name || phone(k.phone)}`" style="width:auto;min-width:120px" @change="setContact(k, { stage: $event.target.value })">
+                      <option value="" :selected="!k.stage">No stage</option><template x-for="st in STAGES" :key="st"><option :value="st" :selected="k.stage === st" x-text="STAGE_LABEL[st]"></option></template>
+                    </select></td>
+                    <td><div class="row" style="gap:4px;flex-wrap:wrap;min-width:160px">
+                      <template x-for="t in k.tags" :key="t"><span class="tag" dir="auto"><span x-text="t"></span><button type="button" class="tag-x" @click="removeTag(k, t)" :aria-label="`Remove tag ${t}`">×</button></span></template>
+                      <form @submit.prevent="addTag(k)" style="display:inline"><input dir="auto" list="tag-list" class="sm" style="width:90px;height:24px;font-size:12px;padding:0 6px" maxlength="40" placeholder="+ tag" :aria-label="`Add a tag to ${k.name || phone(k.phone)}`" x-model="tagDraft[k.phone]"></form>
+                    </div></td>
                     <td class="small" x-text="k.on_whatsapp === 1 ? 'Yes' : k.on_whatsapp === 0 ? 'No' : 'Not checked'"></td>
                     <td class="small muted"><span dir="auto" x-text="k.consent === 'join link' ? 'Joined by link' : tr(k.source)"></span></td>
                     <td class="num t-end" x-text="num(k.sent)"></td>
@@ -2357,6 +2601,8 @@ function app() {
         </section>
       </div>
     </section>
+
+    <datalist id="tag-list"><template x-for="t in contactTags" :key="t.tag"><option :value="t.tag"></option></template></datalist>
 
     <!-- Opt-outs -->
     <!-- Settings → AI -->
@@ -2461,6 +2707,13 @@ function app() {
                 <span class="xs muted" :hidden="!(aiPick === 'chatgpt' && !ai.chatgpt)">Connect ChatGPT first</span>
               </div>
             </section>
+              <section class="card" aria-labelledby="h-facts" style="gap:12px">
+                <h2 id="h-facts">Business info for AI drafts</h2>
+                <p class="small muted" style="margin:0">In the Inbox, "Draft with AI" writes a reply from this and the conversation only. It never sends, and it won't make up prices or hours that aren't here.</p>
+                <textarea id="facts" dir="auto" aria-labelledby="h-facts" style="min-height:220px" maxlength="8000" x-model="facts" :disabled="facts === null" placeholder="What you sell and prices&#10;Address and map link&#10;Opening hours&#10;Delivery: areas, cost, how long&#10;How to order and pay"></textarea>
+                <p class="xs muted" style="margin:0">Only this text and the messages go to the AI, never phone numbers or names.</p>
+                <div class="row"><span class="xs muted" x-text="`${num((facts || '').length)} / 8,000`"></span><button type="button" class="primary push" @click="saveFacts()" :disabled="busy || facts === factsSaved">Save business info</button></div>
+              </section>
           </div>
 
           <aside class="stack sticky">
@@ -2476,6 +2729,7 @@ function app() {
             <section class="card" aria-labelledby="h-ai-does">
               <h2 id="h-ai-does">What it does</h2>
               <p class="small muted">Sorts replies in Egyptian Arabic, Franco and English into Interested, Question, Wants to stop and more, so the Inbox shows who needs you.</p>
+              <p class="small muted">In the Inbox, rewrites your reply in the tone you pick, or drafts one from your business info. You always press Send.</p>
               <p class="small muted">Reads each message before a campaign starts, the way a customer would, and points out what to fix.</p>
               <p class="small muted">Without AI, everything else still works. Exact STOP replies are always honoured.</p>
             </section>

@@ -116,6 +116,19 @@ for (const [table, col, def] of [
   ['recipients', 'delivered_at', 'TEXT'],
   ['recipients', 'read_at', 'TEXT'],
   ['recipients', 'ack_failed', 'INTEGER NOT NULL DEFAULT 0'],
+  // contacts: deal stage ('' | interested | ordered | paid | lost) and free tags (JSON array)
+  ['contacts', 'stage', "TEXT NOT NULL DEFAULT ''"],
+  ['contacts', 'tags', "TEXT NOT NULL DEFAULT '[]'"],
+  // follow-up: one more message N days after the first, to people who haven't replied
+  ['campaigns', 'followup_on', 'INTEGER NOT NULL DEFAULT 0'],
+  ['campaigns', 'followup_text', "TEXT NOT NULL DEFAULT ''"],
+  ['campaigns', 'followup_days', 'INTEGER NOT NULL DEFAULT 3'],
+  ['campaigns', 'followup_if_read', 'INTEGER NOT NULL DEFAULT 0'],
+  // followup_status: NULL = not yet · sent · skipped (replied, opted out, ordered) · failed
+  ['recipients', 'followup_status', 'TEXT'],
+  ['recipients', 'followup_at', 'TEXT'],
+  ['recipients', 'followup_text', 'TEXT'],
+  ['recipients', 'followup_error', 'TEXT'],
 ]) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
