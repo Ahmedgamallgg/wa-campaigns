@@ -136,7 +136,14 @@ for (const [table, col, def] of [
 db.exec(`CREATE INDEX IF NOT EXISTS replies_phone ON replies(phone, id);
 CREATE INDEX IF NOT EXISTS idx_recipients_phone ON recipients(phone, status, sent_at);
 CREATE INDEX IF NOT EXISTS idx_recipients_msg ON recipients(msg_key);
-CREATE INDEX IF NOT EXISTS idx_recipients_done ON recipients(campaign_id, done_at);`);
+CREATE INDEX IF NOT EXISTS idx_recipients_done ON recipients(campaign_id, done_at);
+-- "sent since X" counts on Today and Numbers (polled every 5 s) read a date range instead of every recipient
+-- partial, not (status, sent_at): with no ANALYZE stats SQLite would pick a status index for msg_key lookups and scan
+-- covering (session_id, phone) so the per-number 7-day stats never touch the table
+CREATE INDEX IF NOT EXISTS idx_recipients_sent ON recipients(sent_at, session_id, phone) WHERE status = 'sent';
+-- the follow-up loop runs every second; only people still waiting for one are in this index
+CREATE INDEX IF NOT EXISTS idx_recipients_followup ON recipients(campaign_id, sent_at) WHERE status = 'sent' AND followup_status IS NULL;
+CREATE INDEX IF NOT EXISTS idx_contacts_updated ON contacts(updated_at);`);
 // numbers that sent before the senders table existed keep their real first day, so they don't restart the warm-up
 db.exec(`INSERT OR IGNORE INTO senders (session_id, first_day) SELECT session_id, substr(MIN(sent_at), 1, 10) FROM recipients
   WHERE sent_at IS NOT NULL AND session_id IS NOT NULL GROUP BY session_id`);

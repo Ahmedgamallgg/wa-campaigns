@@ -34,6 +34,11 @@ app.disable('x-powered-by');
 
 // defParamCharset utf8 so Arabic filenames are not mangled as latin1
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxUploadMb * 1024 * 1024 }, defParamCharset: 'utf8' });
+// attachments stream straight to their final file instead of sitting in RAM (up to MAX_UPLOAD_MB each); lists above need the bytes in memory to parse
+const mediaUpload = multer({
+  storage: multer.diskStorage({ destination: MEDIA_DIR, filename: (req, file, cb) => cb(null, path.basename(mediaPath(req.campaign.id, file.originalname))) }),
+  limits: { fileSize: config.maxUploadMb * 1024 * 1024 }, defParamCharset: 'utf8',
+});
 
 // ---------- helpers ----------
 
@@ -1005,6 +1010,7 @@ app.post('/api/campaigns/:id/pause', (req, res) => {
   const c = req.campaign;
   if (c.status !== 'running') throw fail(409, 'Campaign is not running');
   db.prepare("UPDATE campaigns SET status = 'paused' WHERE id = ?").run(c.id);
+  for (const m of mediaList(c)) clearMediaCache(m.path); // a paused video shouldn't hold ~1.3x its size in RAM; resuming reads it again
   logEvent(c.id, 'info', 'Campaign paused');
   res.json({ campaign: fresh(c.id) });
 });
@@ -1013,6 +1019,7 @@ app.post('/api/campaigns/:id/cancel', (req, res) => {
   const c = req.campaign;
   if (c.status === 'cancelled' || c.status === 'completed') throw fail(409, `Campaign is already ${c.status}`);
   db.prepare("UPDATE campaigns SET status = 'cancelled', finished_at = ? WHERE id = ?").run(nowIso(), c.id);
+  for (const m of mediaList(c)) clearMediaCache(m.path);
   logEvent(c.id, 'info', 'Campaign cancelled');
   res.json({ campaign: fresh(c.id) });
 });
@@ -1162,16 +1169,15 @@ app.get('/api/campaigns/:id/export.csv', (req, res) => {
 
 // ---------- media ----------
 
-app.post('/api/campaigns/:id/media', upload.single('file'), h(async (req, res) => {
+// editable is checked before the upload so a refused request never writes a file
+app.post('/api/campaigns/:id/media', (req, res, next) => { requireEditable(req.campaign); next(); }, mediaUpload.single('file'), h(async (req, res) => {
   const c = req.campaign;
-  requireEditable(c);
   if (!req.file) throw fail(400, 'No file uploaded');
   const mime = req.file.mimetype || 'application/octet-stream';
   const asDocument = req.body?.asDocument === '1' || req.body?.asDocument === 'true';
   const add = req.body?.add === '1' && !!c.media_path;
-  if (add && mediaList(c).length >= MAX_VERSIONS) throw fail(400, `Up to ${MAX_VERSIONS} attachments`);
-  const dest = mediaPath(c.id, req.file.originalname);
-  await fs.promises.writeFile(dest, req.file.buffer);
+  const dest = req.file.path;
+  if (add && mediaList(c).length >= MAX_VERSIONS) { removeFile(dest); throw fail(400, `Up to ${MAX_VERSIONS} attachments`); }
   const m = { path: dest, mime, name: (req.file.originalname || path.basename(dest)).slice(0, 200), type: asDocument ? 'document' : mediaTypeFromMime(mime) };
   if (add) {
     db.prepare('UPDATE campaigns SET alt_media = ? WHERE id = ?').run(JSON.stringify([...parseJson(c.alt_media, []), m]), c.id);
